@@ -72,6 +72,8 @@ final class IslandModel: ObservableObject {
     /// A file is being dragged *out* of the shelf: keep the island open until the mouse is released.
     private(set) var dragOutActive = false
     var onDragOutEnded: (() -> Void)?
+    /// Called every 0.1 s while a shelf file is dragged out (the drag session swallows mouse events).
+    var onDragOutTick: (() -> Void)?
     private let devices = DeviceMonitor()
     @Published private(set) var fileDragActive = false
     @Published private(set) var dropNear = false
@@ -1238,8 +1240,12 @@ final class IslandModel: ObservableObject {
     func beginDragOut() {
         guard !dragOutActive else { return }
         dragOutActive = true
+        onDragOutTick?()
         Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] timer in
-            guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
+            guard NSEvent.pressedMouseButtons & 1 == 0 else {
+                MainActor.assumeIsolated { self?.onDragOutTick?() }
+                return
+            }
             timer.invalidate()
             MainActor.assumeIsolated {
                 self?.dragOutActive = false
