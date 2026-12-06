@@ -239,6 +239,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return outgoing
         }
         model.onDragOutEnded = { [weak self] in self?.trackMouse() }
+        // The transparent canvas covers the top of the screen; while a shelf file is dragged out it must
+        // let drops through everywhere except the island itself, or drops there are rejected.
+        model.onDragOutTick = { [weak self] in
+            guard let self else { return }
+            self.panel.ignoresMouseEvents = !self.islandRect(padding: 4).contains(NSEvent.mouseLocation)
+        }
         stateObserver = model.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.updateSpaceKey() } }
         }
