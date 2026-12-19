@@ -2,8 +2,8 @@ import AppKit
 import ApplicationServices
 
 /// Watches the active app's menu bar: when its menus run under the island's ears (Xcode, Photoshop,
-/// IDEs…), the island gives the menu bar back and shrinks to the notch until you switch to an app
-/// with a shorter menu. Reads only the positions of the menu titles (Accessibility permission);
+/// IDEs…), the island shrinks on the left or moves to the right of the notch until you switch to an
+/// app with a shorter menu. Reads only the positions of the menu titles (Accessibility permission);
 /// without it, a short list of apps known for long menus is used instead.
 @MainActor
 final class MenuBarWatcher {
@@ -23,15 +23,10 @@ final class MenuBarWatcher {
 
     /// Island geometry, from the app delegate: screen midX and notch width (AX and Cocoa share x).
     var geometry: () -> (midX: CGFloat, notchWidth: CGFloat)? = { nil }
-    /// Free room in the menu bar left and right of the notch (points; .infinity = nothing there).
-    struct Room: Equatable {
-        var left: CGFloat = .infinity
-        var right: CGFloat = .infinity
-        static let none = Room(left: 0, right: 0)
-    }
-    var onChange: ((Room) -> Void)?
+    var onChange: ((CGFloat) -> Void)?
 
-    private(set) var room = Room()
+    /// Free room in the menu bar left of the notch (points; .infinity = no menus there).
+    private(set) var room = CGFloat.infinity
     private var timer: Timer?
     private var observer: Any?
 
@@ -61,24 +56,23 @@ final class MenuBarWatcher {
 
     func check() {
         guard AppSettings.shared.freeMenuBar, let app = NSWorkspace.shared.frontmostApplication,
-              app.bundleIdentifier != Bundle.main.bundleIdentifier else { return set(Room()) }
+              app.bundleIdentifier != Bundle.main.bundleIdentifier else { return set(.infinity) }
         if hasAccess, let geometry = geometry() {
-            set(Self.room(pid: app.processIdentifier, midX: geometry.midX, notchWidth: geometry.notchWidth) ?? Room())
+            set(Self.room(pid: app.processIdentifier, midX: geometry.midX, notchWidth: geometry.notchWidth) ?? .infinity)
         } else {
-            set(Self.knownLongMenus.contains(app.bundleIdentifier ?? "") ? .none : Room())
+            set(Self.knownLongMenus.contains(app.bundleIdentifier ?? "") ? 0 : .infinity)
         }
     }
 
-    private func set(_ value: Room) {
+    private func set(_ value: CGFloat) {
         guard value != room else { return }
         room = value
-        func f(_ v: CGFloat) -> String { v.isInfinite ? "∞" : "\(Int(v))" }
-        debugLog("menu bar: \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?") room left \(f(value.left)) right \(f(value.right))\(hasAccess ? "" : " (no AX, list)")")
+        debugLog("menu bar: \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?") room left \(value.isInfinite ? "∞" : "\(Int(value))")\(hasAccess ? "" : " (no AX, list)")")
         onChange?(value)
     }
 
-    /// Distance from each edge of the notch to the nearest menu title of the app.
-    static func room(pid: pid_t, midX: CGFloat, notchWidth: CGFloat) -> Room? {
+    /// Distance from the left edge of the notch to the nearest menu title of the app.
+    static func room(pid: pid_t, midX: CGFloat, notchWidth: CGFloat) -> CGFloat? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.25)
         var menuBar: CFTypeRef?
@@ -88,7 +82,7 @@ final class MenuBarWatcher {
         guard AXUIElementCopyAttributeValue(bar as! AXUIElement, kAXChildrenAttribute as CFString, &children) == .success,
               let items = children as? [AXUIElement] else { return nil }
         let notchLeft = midX - notchWidth / 2, notchRight = midX + notchWidth / 2
-        var room = Room()
+        var room = CGFloat.infinity
         for item in items {
             var pos: CFTypeRef?, size: CFTypeRef?
             guard AXUIElementCopyAttributeValue(item, kAXPositionAttribute as CFString, &pos) == .success,
@@ -98,9 +92,8 @@ final class MenuBarWatcher {
             AXValueGetValue(size as! AXValue, .cgSize, &s)
             guard s.width > 0 else { continue }
             let right = p.x + s.width
-            if right <= notchLeft { room.left = min(room.left, notchLeft - right) }
-            else if p.x >= notchRight { room.right = min(room.right, p.x - notchRight) }
-            else { return .none }   // a title under the notch itself
+            if right <= notchLeft { room = min(room, notchLeft - right) }
+            else if p.x < notchRight { return 0 }   // a title under the notch itself
         }
         return room
     }

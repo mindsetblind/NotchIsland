@@ -54,7 +54,8 @@ struct IslandView: View {
             ZStack {
                 Color.black
                 if model.showsGlow {
-                    CoverGlowView(palette: model.coverPalette, moving: model.glowMoves, opacity: model.glowOpacity, notch: model.notchSize)
+                    CoverGlowView(palette: model.coverPalette, moving: model.glowMoves, opacity: model.glowOpacity, notch: model.notchSize,
+                                  notchOffset: -model.islandShift)
                         .transition(.opacity)
                 }
             }
@@ -213,15 +214,27 @@ struct EarsLayout<Left: View, Right: View>: View {
     static var notchGap: CGFloat { 8 }
     let notchWidth: CGFloat
     let height: CGFloat
+    /// nil = the same width on both sides, as wide as the frame allows.
+    var ears: EarFit?
     @ViewBuilder var left: Left
     @ViewBuilder var right: Right
 
     var body: some View {
         HStack(spacing: 0) {
             // Keep a gap to the physical notch so nothing looks glued to (or hidden behind) its edge.
-            left.frame(maxWidth: .infinity).padding(.trailing, Self.notchGap)
-            Spacer().frame(width: notchWidth)
-            right.frame(maxWidth: .infinity).padding(.leading, Self.notchGap)
+            if let ears, ears.leftMoved {
+                Spacer().frame(width: notchWidth)
+                HStack(spacing: 8) {
+                    left
+                    right
+                }
+                .padding(.leading, Self.notchGap)
+                .frame(width: ears.right)
+            } else {
+                left.frame(maxWidth: .infinity).padding(.trailing, Self.notchGap).frame(width: ears?.left)
+                Spacer().frame(width: notchWidth)
+                right.frame(maxWidth: .infinity).padding(.leading, Self.notchGap).frame(width: ears?.right)
+            }
         }
         .frame(height: height)
     }
@@ -232,7 +245,7 @@ struct CompactMusicView: View {
 
     var body: some View {
         let playing = model.nowPlaying?.isPlaying ?? false
-        EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height) {
+        EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height, ears: model.ears(for: model.state)) {
             HStack(spacing: 6) {
                 ArtworkView(image: model.artwork, size: 24, corner: 7).opacity(playing ? 1 : 0.5)
                 if let agent = model.agentBesideMusic { AgentIcon(agent: agent, size: 19) }
@@ -314,7 +327,6 @@ struct ExpandedView: View {
             ZStack(alignment: .top) {
                 switch model.selectedTab {
                 case .music: HomeTab(model: model, claude: model.claude).transition(.islandContent(scale: 0.97))
-                case .apps: AppsTab(model: model).transition(.islandContent(scale: 0.97))
                 case .shelf: ShelfTab(model: model).transition(.islandContent(scale: 0.97))
                 case .clipboard: ClipboardTab(model: model, history: model.clipboard, store: model.clipboard.store)
                     .transition(.islandContent(scale: 0.97))
@@ -423,29 +435,6 @@ struct TabBar: View {
         let forward = l > left
         withAnimation(forward ? Self.soft : Self.stiff) { left = l }
         withAnimation(forward ? Self.stiff : Self.soft) { right = r }
-    }
-}
-
-/// Shared empty state for the Apps and Shelf tabs.
-private struct EmptyTab: View {
-    let symbol: String
-    let text: String
-    var buttonTitle: String? = nil
-    var action: () -> Void = {}
-
-    var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol).font(.system(size: 22, weight: .light)).foregroundStyle(.white.opacity(0.3))
-                .frame(width: 80)
-            VStack(alignment: .leading, spacing: 10) {
-                Text(text).font(.system(size: 13)).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
-                if let buttonTitle { PillButton(title: buttonTitle, action: action) }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .islandCard()
     }
 }
 
@@ -644,85 +633,6 @@ private struct DropTile<Icon: View>: View {
         }
         .onChange(of: targeted) { _, on in
             if on { NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now) }
-        }
-    }
-}
-
-// MARK: - App launcher
-
-struct AppsTab: View {
-    @ObservedObject var model: IslandModel
-
-    var body: some View {
-        if model.apps.isEmpty {
-            EmptyTab(symbol: "square.grid.2x2", text: "Добавь приложения, в которых часто работаешь",
-                     buttonTitle: "Добавить") { model.addApps() }
-        } else {
-            HScroll {
-                HStack(spacing: 14) {
-                    ForEach(model.apps, id: \.self) { url in
-                        AppIcon(model: model, url: url)
-                            .transition(.scale(0.5).combined(with: .opacity))
-                    }
-                    Button { model.addApps() } label: {
-                        // Same structure as AppIcon (46pt icon, label, 4pt dot slot) so the labels line up.
-                        VStack(spacing: 4) {
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .strokeBorder(.white.opacity(0.25), style: StrokeStyle(lineWidth: 1.2, dash: [4, 4]))
-                                .frame(width: 40, height: 40)
-                                .overlay(Image(systemName: "plus").font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary))
-                                .frame(width: 46, height: 46)
-                            Text("Добавить").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
-                            Color.clear.frame(width: 4, height: 4)
-                        }
-                        .frame(width: 66)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .frame(minWidth: IslandModel.expandedWidth - 2 * IslandModel.cardInset - 28, maxHeight: .infinity)
-            }
-            .padding(.horizontal, 14)
-            .islandCard()
-        }
-    }
-}
-
-private struct AppIcon: View {
-    @ObservedObject var model: IslandModel
-    let url: URL
-    @State private var hover = false
-
-    var body: some View {
-        let id = model.bundleID(for: url)
-        let running = id.map { model.runningBundleIDs.contains($0) } ?? false
-        let front = id != nil && id == model.frontmostBundleID
-
-        VStack(spacing: 4) {
-            Image(nsImage: model.icon(for: url))
-                .resizable()
-                .frame(width: 46, height: 46)
-                .scaleEffect(hover ? 1.05 : 1).brightness(hover ? 0.06 : 0)
-            Text(url.deletingPathExtension().lastPathComponent)
-                .font(.system(size: 10))
-                .lineLimit(1)
-                .frame(width: 62)
-            Circle()
-                .fill(.white.opacity(front ? 0.95 : 0.45))
-                .frame(width: 4, height: 4)
-                .opacity(running ? 1 : 0)
-        }
-        .frame(width: 66)
-        .contentShape(Rectangle())
-        .onHover { h in withAnimation(.spring(duration: 0.25, bounce: 0.4)) { hover = h } }
-        .onTapGesture { model.launch(url) }
-        .contextMenu {
-            Button("Открыть") { model.launch(url) }
-            Button("Показать в Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-            Divider()
-            Button("Левее") { model.moveApp(url, by: -1) }
-            Button("Правее") { model.moveApp(url, by: 1) }
-            Divider()
-            Button("Убрать из панели") { model.removeApp(url) }
         }
     }
 }

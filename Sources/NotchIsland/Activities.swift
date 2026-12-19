@@ -92,7 +92,7 @@ struct AlertEars<Left: View, Right: View>: View {
     @ViewBuilder var right: Right
 
     var body: some View {
-        EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height) {
+        EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height, ears: model.ears(for: model.state)) {
             left.padding(.leading, 18).frame(maxWidth: .infinity, alignment: .leading)
         } right: {
             right.padding(.trailing, 18).frame(maxWidth: .infinity, alignment: .trailing)

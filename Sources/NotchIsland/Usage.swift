@@ -6,11 +6,11 @@ import SwiftUI
 enum UsageEvent: String, CaseIterable {
     // Island
     case islandOpenedClick, islandOpenedHover, islandOpenedHotKey
-    case tabMusic, tabApps, tabShelf, tabClipboard, tabAgents, tabTools
+    case tabMusic, tabShelf, tabClipboard, tabAgents, tabTools
     // Music
     case musicControl, playlistOpened, trackChosen
     // Files
-    case shelfAdded, airDrop, appLaunched, portalReceived
+    case shelfAdded, airDrop, portalReceived
     // Tools
     case colorPicked, cleaningStarted, homeOpened, lampToggled, speakerConnected
     // Clipboard
@@ -23,15 +23,15 @@ enum UsageEvent: String, CaseIterable {
     // App
     case settingsOpened
 
-    enum Group: String, CaseIterable { case island = "Остров", music = "Музыка", files = "Файлы и приложения",
+    enum Group: String, CaseIterable { case island = "Остров", music = "Музыка", files = "Файлы",
                                        tools = "Инструменты", clipboard = "Буфер", pet = "Pet", agents = "Агенты", app = "Приложение" }
 
     var group: Group {
         switch self {
-        case .islandOpenedClick, .islandOpenedHover, .islandOpenedHotKey, .tabMusic, .tabApps, .tabShelf,
+        case .islandOpenedClick, .islandOpenedHover, .islandOpenedHotKey, .tabMusic, .tabShelf,
              .tabClipboard, .tabAgents, .tabTools: return .island
         case .musicControl, .playlistOpened, .trackChosen: return .music
-        case .shelfAdded, .airDrop, .appLaunched, .portalReceived: return .files
+        case .shelfAdded, .airDrop, .portalReceived: return .files
         case .colorPicked, .cleaningStarted, .homeOpened, .lampToggled, .speakerConnected: return .tools
         case .clipboardCopied, .clipboardSearchOpened: return .clipboard
         case .petPanelOpened, .petVoice, .petQuick, .petModel, .petPlanRun, .petUndo, .petMusic, .petTag,
@@ -46,8 +46,7 @@ enum UsageEvent: String, CaseIterable {
         case .islandOpenedClick: return "Открыл остров кликом"
         case .islandOpenedHover: return "Открыл остров наведением"
         case .islandOpenedHotKey: return "Открыл остров по ⌥Space"
-        case .tabMusic: return "Вкладка «Музыка»"
-        case .tabApps: return "Вкладка «Приложения»"
+        case .tabMusic: return "Вкладка «Главная»"
         case .tabShelf: return "Вкладка «Полка»"
         case .tabClipboard: return "Вкладка «Буфер»"
         case .tabAgents: return "Вкладка «Агенты»"
@@ -58,7 +57,6 @@ enum UsageEvent: String, CaseIterable {
         case .shelfAdded: return "Положил файл на полку"
         case .airDrop: return "AirDrop через остров"
         case .portalReceived: return "Принял файл через Portal"
-        case .appLaunched: return "Запустил приложение из острова"
         case .colorPicked: return "Пипетка"
         case .cleaningStarted: return "Режим чистки"
         case .homeOpened: return "Открыл «Дом»"

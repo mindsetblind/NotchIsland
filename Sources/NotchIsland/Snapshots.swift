@@ -56,9 +56,6 @@ enum Snapshots {
         model.fillForSnapshots(
             shelf: ["README.md", "Package.swift", "build.sh", "Sources/SpotifyWeb.swift", "Info.plist",
                     "очень длинное название файла для проверки.pdf"].map { project.appendingPathComponent($0) },
-            apps: ["/System/Applications/Calendar.app", "/System/Applications/Notes.app", "/Applications/Safari.app",
-                   "/System/Applications/Music.app", "/System/Applications/System Settings.app",
-                   "/System/Applications/Utilities/Terminal.app"].map { URL(fileURLWithPath: $0) },
             colors: ["#3A7BD5", "#FF6B54", "#2ECC71", "#F1C40F", "#9B59B6", "#FFFFFF"])
 
         func save<V: View>(_ name: String, _ size: CGSize, _ view: V) {
@@ -514,6 +511,18 @@ enum TabsCapture {
         model.claude.fillForSnapshots()
         model.claude.dismissPermissionsForSnapshots()
         shot("small-music-agent")
+        for (name, room) in [("tight", CGFloat(43)), ("long", 0)] {
+            model.setMenuRoom(room)
+            shot("menu-\(name)-music-agent")
+            model.claude.clearForSnapshots()
+            shot("menu-\(name)-music")
+            model.claude.fillForSnapshots()
+            model.claude.dismissPermissionsForSnapshots()
+            model.fillMusicForSnapshots(nil, cover: nil)
+            shot("menu-\(name)-agent")
+            model.fillMusicForSnapshots(np, cover: cover, liked: true)
+        }
+        model.setMenuRoom(.infinity)
         model.fillMusicForSnapshots(nil, cover: nil)
         shot("small-agent")
         model.post(.device, "x", .device(DeviceEvent(name: "AirPods Pro", symbol: "airpodspro", connected: true, battery: 85, detail: nil)), duration: 3)
@@ -539,7 +548,7 @@ enum TabsCapture {
         if let i = args.firstIndex(of: "--cover"), i + 1 < args.count {
             let picture = URL(fileURLWithPath: args[i + 1])
             model.fillForSnapshots(shelf: [picture, URL(fileURLWithPath: "/usr/share/dict/README"), URL(fileURLWithPath: "/System/Applications/Notes.app")],
-                                   apps: model.apps, colors: model.colorHistory)
+                                   colors: model.colorHistory)
             model.selectTab(.shelf)
             shot("shelf-files")
             let players = HStack(alignment: .top, spacing: 20) {

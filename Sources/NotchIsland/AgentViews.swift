@@ -95,7 +95,7 @@ struct AgentCompactView: View {
             CompactMusicView(model: model)
         } else {
             let session = claude.leadingSession
-            EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height) {
+            EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height, ears: model.ears(for: .agent)) {
                 AgentIcon(agent: session?.agent ?? .claude, size: 20)
             } right: {
                 if claude.isAnyWaiting {

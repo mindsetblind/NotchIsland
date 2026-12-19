@@ -12,10 +12,12 @@ struct CoverGlowView: NSViewRepresentable {
     let opacity: Double
     /// Width kept black in the middle, around the physical notch. nil = none (mini player).
     var notch: CGSize?
+    /// From the middle of this view to the notch (a long menu pushes the island off centre).
+    var notchOffset: CGFloat = 0
 
     func makeNSView(context: Context) -> CoverGlowNSView { CoverGlowNSView() }
     func updateNSView(_ view: CoverGlowNSView, context: Context) {
-        view.update(palette: palette, moving: moving, opacity: Float(opacity), notch: notch)
+        view.update(palette: palette, moving: moving, opacity: Float(opacity), notch: notch, notchOffset: notchOffset)
     }
 }
 
@@ -40,6 +42,7 @@ final class CoverGlowNSView: NSView {
     private var palette: CoverPalette?
     private var moving = false
     private var notch: CGSize?
+    private var notchOffset: CGFloat = 0
 
     init() {
         super.init(frame: .zero)
@@ -69,7 +72,7 @@ final class CoverGlowNSView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func update(palette: CoverPalette, moving: Bool, opacity: Float, notch: CGSize?) {
+    func update(palette: CoverPalette, moving: Bool, opacity: Float, notch: CGSize?, notchOffset: CGFloat) {
         if palette != self.palette {
             // The old colour flows into the new one.
             let first = self.palette == nil
@@ -88,7 +91,11 @@ final class CoverGlowNSView: NSView {
                 still { b.layer.colors = colors }
             }
         }
-        if notch != self.notch { self.notch = notch; needsLayout = true }
+        if notch != self.notch || notchOffset != self.notchOffset {
+            self.notch = notch
+            self.notchOffset = notchOffset
+            needsLayout = true
+        }
         if field.opacity != opacity {
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = field.presentation()?.opacity ?? field.opacity
@@ -114,7 +121,7 @@ final class CoverGlowNSView: NSView {
             shade.isHidden = notch == nil
             if let notch {
                 let w = notch.width + 70
-                shade.frame = CGRect(x: (bounds.width - w) / 2, y: bounds.height - notch.height - 6, width: w, height: notch.height + 6)
+                shade.frame = CGRect(x: (bounds.width - w) / 2 + notchOffset, y: bounds.height - notch.height - 6, width: w, height: notch.height + 6)
                 let edge = 35 / w
                 shade.locations = [0, NSNumber(value: edge), NSNumber(value: 1 - edge), 1]
                 shadeMask.frame = shade.bounds

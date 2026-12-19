@@ -19,12 +19,11 @@ enum IslandState: Equatable {
 }
 
 enum IslandTab: String, CaseIterable, Identifiable {
-    case music, apps, shelf, clipboard, agents, tools
+    case music, shelf, clipboard, agents, tools
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .music: return "music.note"
-        case .apps: return "square.grid.2x2.fill"
         case .shelf: return "tray.fill"
         case .clipboard: return "doc.on.clipboard"
         case .agents: return "terminal.fill"
@@ -34,7 +33,6 @@ enum IslandTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .music: return "Главная"
-        case .apps: return "Приложения"
         case .shelf: return "Полка"
         case .clipboard: return "Буфер"
         case .agents: return "Агенты"
@@ -61,12 +59,6 @@ final class IslandModel: ObservableObject {
         IslandTab(rawValue: UserDefaults.standard.string(forKey: "selectedTab") ?? "") ?? .music
     /// Opened with the keyboard shortcut: stays open until the shortcut, a click outside, or a hover-out.
     private(set) var pinnedOpen = false
-    /// Quick-launch apps shown under the player (persisted).
-    @Published private(set) var apps: [URL] = []
-    @Published private(set) var runningBundleIDs: Set<String> = []
-    @Published private(set) var frontmostBundleID: String?
-    private var appIcons: [URL: NSImage] = [:]
-    private var appBundleIDs: [URL: String] = [:]
     /// A file is being dragged *out* of the shelf: keep the island open until the mouse is released.
     private(set) var dragOutActive = false
     var onDragOutEnded: (() -> Void)?
@@ -289,10 +281,7 @@ final class IslandModel: ObservableObject {
         if fileDragActive && dropNear { return .drop }
         if !claude.permissions.isEmpty { return .permission }
         if hovering { return .expanded }
-        // Long menu bar: lasting activities (music, agents) step aside; short alerts still show.
-        let base = currentActivity?.state ?? .idle
-        if base != .idle, activities.shownAlert == nil, coversMenu(base) { return .idle }
-        return base
+        return currentActivity?.state ?? .idle
     }
 
     var isExpanded: Bool { hovering }
@@ -327,9 +316,7 @@ final class IslandModel: ObservableObject {
                                            : notchSize
         // Icons and numbers sit beside the notch; words, when there are any, on one line below it.
         // Lasting states stay as tall as the menu bar (unless lyrics are on), so they don't cover windows.
-        case .music:    return compact(ear: agentBesideMusic == nil ? 52 : 64, state)
-        case .agent:    return compact(ear: agentBesideMusic == nil ? 60 : 64, state)
-        case .charging, .device, .color, .agentPeek, .notice: return compact(ear: 80, state)
+        case .music, .agent, .charging, .device, .color, .agentPeek, .notice: return compact(state)
         case .drop:     return CGSize(width: max(540, notchSize.width + 350), height: notchSize.height + 112)
         case .permission: return CGSize(width: max(480, notchSize.width + 290), height: notchSize.height + 118)
         case .expanded: return CGSize(width: Self.expandedWidth,
@@ -338,8 +325,23 @@ final class IslandModel: ObservableObject {
         }
     }
 
-    private func compact(ear: CGFloat, _ state: IslandState) -> CGSize {
-        CGSize(width: notchSize.width + 2 * ear, height: notchSize.height + (compactLine(state) == nil ? 0 : Self.lineHeight))
+    /// The two sides of a compact state. Lasting ones make room for long menus; short alerts don't bother.
+    func ears(for state: IslandState) -> EarFit {
+        let room = activities.shownAlert == nil ? menuRoom : .infinity
+        switch state {
+        case .idle: return EarFit(left: 0, right: showsPet ? Self.petEar : 0)
+        case .music, .agent:
+            if agentBesideMusic != nil { return EarFit(ear: 64, minLeft: 58, menuRoom: room) }
+            return state == .music ? EarFit(ear: 52, minLeft: 38, menuRoom: room) : EarFit(ear: 60, minLeft: 36, menuRoom: room)
+        case .notice: return EarFit(ear: 80, minLeft: 46, menuRoom: room)
+        case .charging, .device, .color, .agentPeek: return EarFit(left: 80, right: 80)
+        case .drop, .permission, .expanded: return EarFit(left: 0, right: 0)
+        }
+    }
+
+    private func compact(_ state: IslandState) -> CGSize {
+        let ears = ears(for: state)
+        return CGSize(width: notchSize.width + ears.left + ears.right, height: notchSize.height + (compactLine(state) == nil ? 0 : Self.lineHeight))
     }
 
     // MARK: - Collapsed island: the line below the notch, the glow
@@ -473,24 +475,18 @@ final class IslandModel: ObservableObject {
     private var lastPetMood: PetMood?
 
     /// While the pet is out helping (⌥⇧Space), its spot right of the notch stays empty.
-    var showsPet: Bool { settings.petAlwaysVisible && !petAssistant.isOpen && menuRoom.right >= Self.petEar }
+    var showsPet: Bool { settings.petAlwaysVisible && !petAssistant.isOpen }
 
-    /// Room the active app's menus leave beside the notch (see MenuBarWatcher): what doesn't fit steps aside.
-    @Published private(set) var menuRoom = MenuBarWatcher.Room()
-    func setMenuRoom(_ room: MenuBarWatcher.Room) {
+    /// Room the active app's menus leave left of the notch (see MenuBarWatcher).
+    @Published private(set) var menuRoom = CGFloat.infinity
+    func setMenuRoom(_ room: CGFloat) {
         guard room != menuRoom else { return }
         withAnimation(Self.spring) { menuRoom = room }
     }
 
-    /// A lasting compact state whose ears would cover menu titles.
-    private func coversMenu(_ s: IslandState) -> Bool {
-        let ear = (size(for: s).width - notchSize.width) / 2
-        return ear > min(menuRoom.left, menuRoom.right)
-    }
-
     /// Horizontal offset of the island from the notch centre: at rest the pet only needs the right ear,
-    /// so the island doesn't cover the menu bar left of the notch.
-    var islandShift: CGFloat { state == .idle && showsPet ? Self.petEar / 2 : 0 }
+    /// and a long menu pushes the rest of the island that way too.
+    var islandShift: CGFloat { ears(for: state).shift }
     let petAssistant = PetAssistant.shared
     private var petAssistantObserver: Any?
 
@@ -598,7 +594,7 @@ final class IslandModel: ObservableObject {
         developer.attach(to: self)
         startEventServer()
         loadShelf()
-        loadApps()
+        watchPlayers()
         PetProactive.shared.start(model: self)
         devices.onEvent = { [weak self] event in self?.showDevicePeek(event) }
         devices.start()
@@ -746,7 +742,6 @@ final class IslandModel: ObservableObject {
         guard tab != selectedTab else { return }
         switch tab {
         case .music: Usage.track(.tabMusic)
-        case .apps: Usage.track(.tabApps)
         case .shelf: Usage.track(.tabShelf)
         case .clipboard: Usage.track(.tabClipboard)
         case .agents: Usage.track(.tabAgents)
@@ -1407,9 +1402,8 @@ final class IslandModel: ObservableObject {
         if np == nil { lastPlayedAt = nil }
     }
 
-    func fillForSnapshots(shelf: [URL], apps: [URL], colors: [String]) {
+    func fillForSnapshots(shelf: [URL], colors: [String]) {
         self.shelf = shelf
-        self.apps = apps
         self.colorHistory = colors
     }
 
@@ -1440,98 +1434,18 @@ final class IslandModel: ObservableObject {
         }
     }
 
-    // MARK: - App launcher
-
-    private static let appsKey = "launcherApps"
-
-    func addApps() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.application]
-        panel.allowsMultipleSelection = true
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = "Добавить"
-        panel.message = "Выбери приложения для быстрого запуска из острова"
-        // The open island floats above normal windows and would cover the picker: get out of the way.
-        // Not runModal: a modal loop also freezes the island's timers, so it couldn't collapse.
-        setHovering(false)
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
-            MainActor.assumeIsolated {
-                guard let self, response == .OK else { return }
-                let new = panel.urls.filter { !self.apps.contains($0) }
-                withAnimation(Self.spring) { self.apps.append(contentsOf: new) }
-                self.saveApps()
-            }
-        }
-        panel.orderFrontRegardless()
-    }
-
-    func removeApp(_ url: URL) {
-        withAnimation(Self.spring) { apps.removeAll { $0 == url } }
-        saveApps()
-    }
-
-    func moveApp(_ url: URL, by offset: Int) {
-        guard let i = apps.firstIndex(of: url) else { return }
-        let j = min(max(i + offset, 0), apps.count - 1)
-        guard i != j else { return }
-        withAnimation(Self.spring) { apps.swapAt(i, j) }
-        saveApps()
-    }
-
-    func launch(_ url: URL) {
-        Usage.track(.appLaunched)
-        let config = NSWorkspace.OpenConfiguration()
-        config.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: config)
-    }
-
-    func icon(for url: URL) -> NSImage {
-        if let cached = appIcons[url] { return cached }
-        let icon = NSWorkspace.shared.icon(forFile: url.path)
-        appIcons[url] = icon
-        return icon
-    }
-
-    func bundleID(for url: URL) -> String? {
-        if let cached = appBundleIDs[url] { return cached }
-        let id = Bundle(url: url)?.bundleIdentifier
-        appBundleIDs[url] = id
-        return id
-    }
-
-    private func loadApps() {
-        let paths = UserDefaults.standard.stringArray(forKey: Self.appsKey) ?? []
-        apps = paths.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
-
-        let nc = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didLaunchApplicationNotification,
-                     NSWorkspace.didTerminateApplicationNotification,
-                     NSWorkspace.didActivateApplicationNotification] {
-            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+    /// A player launched or quit: update the island now rather than on the next slow poll.
+    private func watchPlayers() {
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 MainActor.assumeIsolated {
-                    self?.refreshRunningApps()
-                    // A player launched or quit: update the island now rather than on the next slow poll.
                     let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-                    if let id = app?.bundleIdentifier, [MediaSource.spotify.bundleID, MediaSource.music.bundleID].contains(id),
-                       note.name != NSWorkspace.didActivateApplicationNotification {
+                    if let id = app?.bundleIdentifier, [MediaSource.spotify.bundleID, MediaSource.music.bundleID].contains(id) {
                         self?.mediaDidNotify()
                     }
                 }
             }
         }
-        refreshRunningApps()
-    }
-
-    private func refreshRunningApps() {
-        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        if running != runningBundleIDs { runningBundleIDs = running }
-        if front != frontmostBundleID { frontmostBundleID = front }
-    }
-
-    private func saveApps() {
-        UserDefaults.standard.set(apps.map(\.path), forKey: Self.appsKey)
     }
 
     // MARK: - Devices

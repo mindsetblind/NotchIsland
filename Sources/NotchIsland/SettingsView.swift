@@ -203,7 +203,7 @@ private struct GeneralSettings: View {
                     .onChange(of: settings.freeMenuBar) { _, _ in MenuBarWatcher.shared.check() }
                 if settings.freeMenuBar {
                     if MenuBarWatcher.shared.hasAccess {
-                        Text("Когда меню активного приложения доходит до острова (Xcode, Photoshop…), остров сжимается до выреза и возвращается, когда меню короче.")
+                        Text("Когда меню активного приложения доходит до острова (Xcode, Photoshop…), остров сужается слева, а если места нет совсем, уходит вправо от выреза.")
                             .font(.callout).foregroundStyle(.secondary)
                     } else {
                         HStack {
