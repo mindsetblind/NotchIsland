@@ -1,5 +1,17 @@
 import CoreGraphics
 
+public enum MenuRoom {
+    /// Free points from the last menu title to the notch. 0 = a title sits under the notch itself.
+    public static func left(of notch: ClosedRange<CGFloat>, titles: [CGRect]) -> CGFloat {
+        var room = CGFloat.infinity
+        for t in titles where t.width > 0 {
+            if t.maxX <= notch.lowerBound { room = min(room, notch.lowerBound - t.maxX) }
+            else if t.minX < notch.upperBound { return 0 }
+        }
+        return room
+    }
+}
+
 /// How wide the collapsed island is on each side of the notch, given where the active app's menus end.
 /// It never disappears: the left side first shrinks, then its content moves to the right side.
 public struct EarFit: Equatable, Sendable {
