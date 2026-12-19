@@ -12,7 +12,7 @@ enum UsageEvent: String, CaseIterable {
     // Files
     case shelfAdded, airDrop, appLaunched, portalReceived
     // Tools
-    case pomodoroStarted, colorPicked, cleaningStarted, homeOpened, lampToggled, speakerConnected
+    case colorPicked, cleaningStarted, homeOpened, lampToggled, speakerConnected
     // Clipboard
     case clipboardCopied, clipboardSearchOpened
     // Pet
@@ -32,7 +32,7 @@ enum UsageEvent: String, CaseIterable {
              .tabClipboard, .tabAgents, .tabTools: return .island
         case .musicControl, .playlistOpened, .trackChosen: return .music
         case .shelfAdded, .airDrop, .appLaunched, .portalReceived: return .files
-        case .pomodoroStarted, .colorPicked, .cleaningStarted, .homeOpened, .lampToggled, .speakerConnected: return .tools
+        case .colorPicked, .cleaningStarted, .homeOpened, .lampToggled, .speakerConnected: return .tools
         case .clipboardCopied, .clipboardSearchOpened: return .clipboard
         case .petPanelOpened, .petVoice, .petQuick, .petModel, .petPlanRun, .petUndo, .petMusic, .petTag,
              .petOfferShown, .petOfferAccepted, .catPetted, .catSkinChanged: return .pet
@@ -59,7 +59,6 @@ enum UsageEvent: String, CaseIterable {
         case .airDrop: return "AirDrop через остров"
         case .portalReceived: return "Принял файл через Portal"
         case .appLaunched: return "Запустил приложение из острова"
-        case .pomodoroStarted: return "Запустил помидор"
         case .colorPicked: return "Пипетка"
         case .cleaningStarted: return "Режим чистки"
         case .homeOpened: return "Открыл «Дом»"

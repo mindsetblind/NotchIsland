@@ -230,7 +230,6 @@ struct PeekSettings: View {
         Form {
             Section("Пока остров свёрнут") {
                 Toggle("Обложка и эквалайзер, когда играет музыка", isOn: $settings.showCompactMusic)
-                Toggle("Таймер помидора", isOn: $settings.showCompactPomodoro)
             }
             Section("Музыка и видео") {
                 Toggle("Играет что-то одно: Spotify ставит видео на паузу и наоборот", isOn: $settings.onePlayerAtATime)
@@ -311,7 +310,6 @@ struct AlertToggle {
 extension PeekSettings {
     static func title(_ kind: ActivityKind) -> String {
         switch kind {
-        case .pomodoro: return "Помидор"
         case .agent: return "Агент работает"
         case .developer: return "Задачи разработчика (сборки, тесты)"
         case .music: return "Музыка"
@@ -592,26 +590,10 @@ private struct DeveloperSettings: View {
 private struct ToolSettings: View {
     @ObservedObject var model: IslandModel
     @ObservedObject private var settings = AppSettings.shared
-    @ObservedObject private var pomodoro: Pomodoro
     @State private var mediaKeysBlocked = CleaningMode.shared.blocksMediaKeys
-
-    init(model: IslandModel) {
-        self.model = model
-        pomodoro = model.pomodoro
-    }
 
     var body: some View {
         Form {
-            Section("Помидор") {
-                Picker("Цикл (фокус / перерыв / длинный)", selection: Binding(
-                    get: { pomodoro.preset.focus },
-                    set: { focus in
-                        if let p = PomodoroPreset.all.first(where: { $0.focus == focus }) { pomodoro.setPreset(p) }
-                    })) {
-                    ForEach(PomodoroPreset.all, id: \.focus) { Text($0.label).tag($0.focus) }
-                }
-                LabeledContent("Сегодня завершено", value: "\(pomodoro.completedToday) 🍅")
-            }
             Section("Чистка") {
                 Picker("Длительность по клику", selection: $settings.cleaningDuration) {
                     ForEach(CleaningMode.durations, id: \.self) { d in

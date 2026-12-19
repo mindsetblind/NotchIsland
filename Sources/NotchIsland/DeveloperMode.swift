@@ -227,7 +227,7 @@ struct DevTaskRow: View {
         switch task.state {
         case .running:
             if let p = task.progress {
-                PomodoroRing(progress: p, color: .white, lineWidth: 2).frame(width: 13, height: 13)
+                ProgressRing(progress: p, color: .white, lineWidth: 2).frame(width: 13, height: 13)
             } else {
                 SpinnerView(color: .white).frame(width: 13, height: 13)
             }

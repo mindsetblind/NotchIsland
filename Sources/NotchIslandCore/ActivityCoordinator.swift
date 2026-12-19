@@ -4,7 +4,7 @@ import Foundation
 /// Everything the collapsed island can show around the notch.
 public enum ActivityKind: String, CaseIterable, Codable, Sendable {
     // Live activities: stay while the thing is going on.
-    case pomodoro, agent, developer, music
+    case agent, developer, music
     // Short alerts.
     case battery, device, color, clipboard, download, calendar, disk
     /// The pet offering help on its own (tidy Downloads…).
@@ -20,7 +20,6 @@ public enum ActivityKind: String, CaseIterable, Codable, Sendable {
         case .agent: return 90        // "Claude finished / waits for you" — you asked for it
         case .developer: return 85    // build failed / finished
         case .calendar: return 80
-        case .pomodoro: return 70
         case .battery: return 60
         case .portal: return 55
         case .polygon: return 52
@@ -34,7 +33,7 @@ public enum ActivityKind: String, CaseIterable, Codable, Sendable {
     }
 
     /// Kinds that can be ongoing (shown while something lasts), in their default order.
-    public static let liveKinds: [ActivityKind] = [.pomodoro, .agent, .developer, .music]
+    public static let liveKinds: [ActivityKind] = [.agent, .developer, .music]
 }
 
 public struct ActivityID: Hashable, Sendable, CustomStringConvertible {
@@ -67,7 +66,7 @@ public struct Activity<Payload: Equatable>: Identifiable, Equatable {
 
 /// Decides what the collapsed island shows.
 ///
-/// - **Live activities** (music playing, pomodoro running, a build in progress…) last until their
+/// - **Live activities** (music playing, an agent working, a build in progress…) last until their
 ///   source ends them. The one with the highest priority is shown.
 /// - **Alerts** (device connected, build failed, focus finished…) are shown one at a time on top of
 ///   live activities for a fixed time, then the island returns to the live activity underneath.

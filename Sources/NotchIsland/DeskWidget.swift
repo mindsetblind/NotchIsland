@@ -187,14 +187,14 @@ struct DeskWidgetView: View {
 
             Spacer(minLength: 0)
 
-            // Every second only while a pomodoro counts down; otherwise the clock needs a minute's precision.
-            TimelineView(.periodic(from: .now, by: model.pomodoro.isRunning ? 1 : 15)) { ctx in
+            // The clock needs only a minute's precision.
+            TimelineView(.periodic(from: .now, by: 15)) { ctx in
                 VStack(spacing: 3) {
                     Text(ctx.date, format: .dateTime.hour().minute())
                         .font(.system(size: 34, weight: .light, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white.opacity(0.95))
-                    Text(Self.status(model, at: ctx.date))
+                    Text(Self.status(model))
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.5))
                         .lineLimit(1)
@@ -216,7 +216,7 @@ struct DeskWidgetView: View {
     }
 
     /// One short line about what the pet is doing right now.
-    static func status(_ model: IslandModel, at date: Date) -> String {
+    static func status(_ model: IslandModel) -> String {
         switch model.petMood {
         case .listening: return "Слушает"
         case .thinking: return "Думает"
@@ -231,18 +231,12 @@ struct DeskWidgetView: View {
         case .dancing:
             guard let track = model.nowPlaying, !track.title.isEmpty else { return "Слушает музыку" }
             return track.artist.isEmpty ? track.title : "\(track.title) — \(track.artist)"
-        case .full: return pomodoro(model, at: date) ?? "Файлы на полке"
+        case .full: return "Файлы на полке"
         case .sleeping: return "Спит"
         case .scared: return "Батарея садится"
         case .sad, .failed: return "Грустит"
         case .waking: return "Просыпается"
-        case .idle: return pomodoro(model, at: date) ?? "На связи"
+        case .idle: return "На связи"
         }
-    }
-
-    private static func pomodoro(_ model: IslandModel, at date: Date) -> String? {
-        let p = model.pomodoro
-        guard p.isRunning else { return nil }
-        return "\(p.phase.title) · \(formatTimer(p.remaining(at: date)))"
     }
 }

@@ -108,16 +108,6 @@ struct IslandView: View {
             ChargingPeekView(model: model)
                 .frame(width: model.size(for: .charging).width, height: model.notchSize.height)
                 .transition(.islandContent(scale: 0.8))
-        case .pomodoro:
-            PomodoroCompactView(model: model, pomodoro: model.pomodoro)
-                .frame(width: model.size(for: .pomodoro).width, height: model.notchSize.height)
-                .transition(.islandContent(scale: 0.8))
-        case .pomodoroPeek:
-            if case .pomodoroPeek(let peek) = model.currentActivity {
-                PomodoroPeekView(model: model, peek: peek)
-                    .frame(width: model.size(for: .pomodoroPeek).width, height: model.notchSize.height)
-                    .transition(.islandContent(scale: 0.8))
-            }
         case .color:
             if case .color(let hex) = model.currentActivity {
                 ColorPeekView(model: model, hex: hex)
@@ -954,7 +944,6 @@ struct ToolsTab: View {
     var body: some View {
         HStack(spacing: 4) {
             ToolTile(symbol: "eyedropper", title: "Пипетка") { model.pickColor() }
-            PomodoroTile(pomodoro: model.pomodoro)
             ToolTile(symbol: "house", title: "Дом") { model.openHome() }
                 .help("План квартиры и лампы Умного дома Яндекса")
             ToolTile(symbol: "sparkles", title: "Чистка") { model.startCleaning() }

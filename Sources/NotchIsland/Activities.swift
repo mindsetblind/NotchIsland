@@ -7,25 +7,21 @@ import SwiftUI
 enum IslandActivity: Equatable {
     // Live
     case music
-    case pomodoro
     case agent
     // Alerts
     case charging(Battery)
     case device(DeviceEvent)
     case color(String)
-    case pomodoroPeek(PomodoroPeek)
     case agentPeek(AgentPeek)
     case notice(Notice)
 
     var state: IslandState {
         switch self {
         case .music: return .music
-        case .pomodoro: return .pomodoro
         case .agent: return .agent
         case .charging: return .charging
         case .device: return .device
         case .color: return .color
-        case .pomodoroPeek: return .pomodoroPeek
         case .agentPeek: return .agentPeek
         case .notice: return .notice
         }
@@ -124,7 +120,7 @@ struct NoticeView: View {
                 Text(formatElapsed(ctx.date.timeIntervalSince(start))).foregroundStyle(notice.tint.color)
             }
         } else if let progress = notice.progress {
-            PomodoroRing(progress: progress, color: notice.tint.color, lineWidth: 2.5).frame(width: 15, height: 15)
+            ProgressRing(progress: progress, color: notice.tint.color, lineWidth: 2.5).frame(width: 15, height: 15)
         } else if let detail = notice.detail {
             Text(detail).foregroundStyle(notice.tint == .white ? .secondary : notice.tint.color)
         }
@@ -181,5 +177,22 @@ final class SpinnerNSView: NSView {
         spin.duration = 0.9
         spin.repeatCount = .infinity
         arc.add(spin, forKey: "spin")
+    }
+}
+
+/// Thin determinate ring: progress of a running task.
+struct ProgressRing: View {
+    let progress: Double
+    let color: Color
+    var lineWidth: CGFloat = 4
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(color.opacity(0.2), lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: max(0.001, progress))
+                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
     }
 }

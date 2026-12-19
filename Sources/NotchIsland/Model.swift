@@ -10,8 +10,6 @@ enum IslandState: Equatable {
     case charging    // short peek after plugging in power
     case device      // short peek when a Bluetooth device / drive connects or disconnects
     case color       // short peek after picking a color: swatch + copied HEX
-    case pomodoro    // timer running: ring + time around the notch
-    case pomodoroPeek // phase finished
     case expanded    // hover
     case drop        // files are being dragged near the notch → AirDrop target
     case permission  // Claude Code asks for permission: card with Allow / Deny
@@ -96,7 +94,6 @@ final class IslandModel: ObservableObject {
     let spotify = SpotifyWeb()
 
     let media = MediaService()
-    let pomodoro = Pomodoro()
     let claude = ClaudeMonitor()
     let clipboard = ClipboardHistory()
     let developer = DeveloperMonitor()
@@ -104,7 +101,6 @@ final class IslandModel: ObservableObject {
     /// Screen rectangle of the collapsed island (set by the app delegate), to place popovers under it.
     var islandScreenRect: (() -> CGRect?)?
     private var claudeObserver: Any?
-    private var pomodoroObserver: Any?
     private var speakerObserver: Any?
     private var settingsObserver: Any?
     let settings = AppSettings.shared
@@ -142,9 +138,7 @@ final class IslandModel: ObservableObject {
         // An older login without playback-control permission must be redone once.
         spotifyLoggedIn = spotify.isLoggedIn && !spotify.needsReauth
         spotifyHasClientID = spotify.clientID != nil
-        // Island state depends on the timer, so re-render whenever it changes.
         speakerObserver = SpeakerLink.shared.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
-        pomodoroObserver = pomodoro.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         petAssistantObserver = petAssistant.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         petAssistant.music = PetMusicPlayer(
             search: { [weak self] music in try await self?.petPlay(music) ?? "" },
@@ -189,17 +183,11 @@ final class IslandModel: ObservableObject {
         applyActivitySettings()
         activityObservers = [
             activities.objectWillChange.sink { [weak self] in self?.objectWillChange.send() },
-            pomodoro.$isRunning.removeDuplicates().sink { [weak self] running in
-                self?.activities.setLive(ActivityID(.pomodoro), .pomodoro, active: running)
-            },
             claude.$sessions.combineLatest(claude.$permissions).sink { [weak self] sessions, permissions in
                 let busy = !permissions.isEmpty || sessions.contains { $0.status == .working || $0.status == .waiting }
                 self?.activities.setLive(ActivityID(.agent), .agent, active: busy)
             },
         ]
-        pomodoro.onAnnounce = { [weak self] peek in
-            self?.post(.pomodoro, "phase", .pomodoroPeek(peek), duration: 4)
-        }
         claude.onPeek = { [weak self] peek in
             self?.post(.agent, peek.project, .agentPeek(peek), duration: 3.5)
         }
@@ -216,7 +204,6 @@ final class IslandModel: ObservableObject {
         activities.isAllowed = { kind in
             switch kind {
             case .music: return s.showCompactMusic
-            case .pomodoro: return s.showCompactPomodoro
             // Charging and devices have their own switches, checked where the alert is posted;
             // "low battery" is checked there too, so turning it off doesn't silence charging.
             case .battery, .device: return true
@@ -259,7 +246,7 @@ final class IslandModel: ObservableObject {
         if fileDragActive && dropNear { return .drop }
         if !claude.permissions.isEmpty { return .permission }
         if hovering { return .expanded }
-        // Long menu bar: lasting activities (music, timer, agents) step aside; short alerts still show.
+        // Long menu bar: lasting activities (music, agents) step aside; short alerts still show.
         let base = currentActivity?.state ?? .idle
         if base != .idle, activities.shownAlert == nil, coversMenu(base) { return .idle }
         return base
@@ -296,8 +283,6 @@ final class IslandModel: ObservableObject {
         case .charging: return CGSize(width: notchSize.width + 2 * 92, height: notchSize.height)
         case .device:   return CGSize(width: notchSize.width + 2 * 150, height: notchSize.height)
         case .color:    return CGSize(width: notchSize.width + 2 * 140, height: notchSize.height)
-        case .pomodoro: return CGSize(width: notchSize.width + 2 * (showsPet ? 84 : 58), height: notchSize.height)
-        case .pomodoroPeek: return CGSize(width: notchSize.width + 2 * 160, height: notchSize.height)
         case .drop:     return CGSize(width: max(540, notchSize.width + 350), height: notchSize.height + 112)
         case .permission: return CGSize(width: max(480, notchSize.width + 290), height: notchSize.height + 118)
         case .agent:    return CGSize(width: notchSize.width + 2 * 52, height: notchSize.height)
@@ -531,13 +516,12 @@ final class IslandModel: ObservableObject {
         IslandTab.allCases.filter { $0 != .clipboard || settings.clipboardEnabled }
     }
 
-    /// Like the built-in island: opening shows what's live right now (music, timer, agents);
+    /// Like the built-in island: opening shows what's live right now (music, agents);
     /// with nothing going on, the tab you were on last time.
     private func liveTab() -> IslandTab? {
         if claude.isAnyWaiting { return .agents }
         switch currentActivity?.state {
         case .music: return .music
-        case .pomodoro: return .tools
         case .agent: return .agents
         default:
             if case .notice(let n) = currentActivity { return n.tab }   // e.g. a running build → Agents
@@ -611,7 +595,6 @@ final class IslandModel: ObservableObject {
 
     private static func tab(for activity: IslandActivity) -> IslandTab? {
         switch activity {
-        case .pomodoroPeek: return .tools
         case .agentPeek: return .agents
         case .color: return .tools
         case .notice(let n): return n.tab

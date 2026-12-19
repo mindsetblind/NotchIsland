@@ -149,11 +149,6 @@ enum Snapshots {
             peek("copied", .notice, NoticeView(model: model, notice: Notice(
                 symbol: "doc.on.clipboard", tint: .green, title: "Скопировано", detail: "https://github.com/mindsetblind")))
             peek("color", .color, ColorPeekView(model: model, hex: "#3A7BD5"))
-            peek("pomodoro done", .pomodoroPeek, PomodoroPeekView(model: model, peek:
-                PomodoroPeek(title: "Фокус завершён", subtitle: "перерыв 15 мин", phase: .longBreak)))
-            peek("break done", .pomodoroPeek, PomodoroPeekView(model: model, peek:
-                PomodoroPeek(title: "Перерыв окончен", subtitle: "пора за работу", phase: .focus)))
-            peek("pomodoro", .pomodoro, PomodoroCompactView(model: model, pomodoro: model.pomodoro))
             peek("airpods", .device, DevicePeekView(model: model, event:
                 DeviceEvent(name: "AirPods Pro", symbol: "airpodspro", connected: true, battery: 85, detail: "L 85% · R 90%")))
             peek("keyboard", .device, DevicePeekView(model: model, event:
@@ -174,11 +169,6 @@ enum Snapshots {
         }
         save("peek-charging", ears(.charging), ChargingPeekView(model: model))
         save("peek-color", ears(.color), ColorPeekView(model: model, hex: "#3A7BD5"))
-        save("peek-pomodoro", ears(.pomodoroPeek), PomodoroPeekView(model: model, peek:
-            PomodoroPeek(title: "Фокус завершён", subtitle: "перерыв 15 мин", phase: .longBreak)))
-        save("peek-pomodoro-2", ears(.pomodoroPeek), PomodoroPeekView(model: model, peek:
-            PomodoroPeek(title: "Перерыв окончен", subtitle: "пора за работу", phase: .focus)))
-        save("compact-pomodoro", ears(.pomodoro), PomodoroCompactView(model: model, pomodoro: model.pomodoro))
         let devices = [
             DeviceEvent(name: "AirPods Pro", symbol: "airpodspro", connected: true, battery: 85, detail: "L 85% · R 90%"),
             DeviceEvent(name: "Magic Keyboard с Touch ID", symbol: "keyboard", connected: true),
@@ -653,8 +643,6 @@ enum StatesBenchmark {
         }
         model.activities.dismissAll(.developer)
         measure("  idle after notice") {}
-        measure("pomodoro running") { model.pomodoro.start() }
-        model.pomodoro.reset()
         measure("back to idle") {}
         exit(0)
     }

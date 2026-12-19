@@ -103,7 +103,6 @@
 - [ ] Надпись «Удерживай Esc 2 секунды» при `escHoldSeconds = 1` — `Sources/NotchIsland/CleaningMode.swift:14`, `:192`.
 - [ ] `PetPlan.classify` считает любую ошибку со словом «oauth» отсутствием входа — `Sources/NotchIslandCore/PetFiles.swift:116`.
 - [ ] Любой новый файл в Загрузках объявляется «загружено», включая созданные вручную папки — `Sources/NotchIsland/SystemActivities.swift:108`.
-- [ ] Счётчик помидоров за день не сбрасывается в полночь, пока не завершён следующий фокус — `Sources/NotchIsland/Pomodoro.swift:168`.
 - [ ] `AppSettings` читается из фоновых потоков (`petModel` в `prewarm`) без изоляции — `Sources/NotchIsland/PetAssistant.swift:100`.
 - [ ] `showPlaying` может закрыть панель раньше времени, если за паузу началось новое воспроизведение — `Sources/NotchIsland/PetAssistant.swift:476`.
 - [ ] `hookCommand` ломается на пути с одинарной кавычкой; после переноса приложения хуки молча указывают на старый путь — `Sources/NotchIsland/ClaudeHooks.swift:11`.
