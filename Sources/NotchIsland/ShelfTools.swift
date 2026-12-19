@@ -10,7 +10,7 @@ enum ShelfTool: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .removeBackground: return "Убрать фон"
+        case .removeBackground: return "Без фона"
         case .zip: return "Архив"
         }
     }

@@ -739,7 +739,7 @@ struct ShelfItem: View {
                         button("Назад") { withAnimation(.easeOut(duration: 0.15)) { choosing = false } }
                     } else {
                         if !formats.isEmpty {
-                            button("Формат…") { withAnimation(.easeOut(duration: 0.15)) { choosing = true } }
+                            button("Формат") { withAnimation(.easeOut(duration: 0.15)) { choosing = true } }
                                 .accessibilityLabel("Конвертировать в другой формат")
                         }
                         ForEach(ShelfTool.available(for: url), id: \.self) { tool in button(tool.title) { run(tool) } }
