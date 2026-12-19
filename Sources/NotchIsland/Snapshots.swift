@@ -543,6 +543,11 @@ enum TabsCapture {
         shot("home-quiet")
         model.fillMusicForSnapshots(np, cover: cover, liked: true)
         shot("home-music")
+        var shuffled = np
+        shuffled.isShuffling = true
+        model.fillMusicForSnapshots(shuffled, cover: cover, liked: true)
+        shot("home-music-on")
+        model.fillMusicForSnapshots(np, cover: cover, liked: true)
         Snapshots.fillDeveloperSample(model.developer.tracker)
         for tab in IslandTab.allCases where tab != .music {
             model.selectTab(tab)

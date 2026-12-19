@@ -1324,6 +1324,7 @@ struct MacMediaButton: View {
     let size: CGFloat
     var isOn = false
     var secondary = false
+    var tint = Color.white
     let action: () -> Void
 
     var body: some View {
@@ -1332,39 +1333,45 @@ struct MacMediaButton: View {
                 .font(.system(size: size, weight: secondary ? .semibold : .regular))
                 .frame(width: size + 16, height: size + 12)
         }
-        .buttonStyle(MacMediaButtonStyle(isOn: isOn, secondary: secondary))
+        .buttonStyle(MacMediaButtonStyle(isOn: isOn, secondary: secondary, tint: tint))
     }
 }
 
+/// Switched on: the icon takes the accent and gets a small dot under it, no fill.
 struct MacMediaButtonStyle: ButtonStyle {
     var isOn = false
     var secondary = false
+    var tint = Color.white
 
     func makeBody(configuration: Configuration) -> some View {
-        Face(configuration: configuration, isOn: isOn, secondary: secondary)
+        Face(configuration: configuration, isOn: isOn, secondary: secondary, tint: tint)
     }
 
     private struct Face: View {
         let configuration: Configuration
         let isOn: Bool
         let secondary: Bool
+        let tint: Color
         @State private var hover = false
 
         var body: some View {
             configuration.label
-                .foregroundStyle(isOn ? Color.black.opacity(0.85) : Color.white.opacity(secondary ? 0.6 : 0.95))
+                .foregroundStyle(isOn ? tint : Color.white.opacity(secondary ? 0.6 : 0.95))
                 .background {
-                    if isOn {
-                        Circle().fill(.white.opacity(0.9)).padding(3)
-                    } else {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(.white.opacity(configuration.isPressed ? 0.18 : hover ? 0.08 : 0))
-                    }
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(.white.opacity(configuration.isPressed ? 0.18 : hover ? 0.08 : 0))
+                }
+                .overlay(alignment: .bottom) {
+                    Circle().fill(tint).frame(width: 3, height: 3)
+                        .scaleEffect(isOn ? 1 : 0.01)
+                        .opacity(isOn ? 1 : 0)
                 }
                 .opacity(configuration.isPressed ? 0.65 : 1)
                 .scaleEffect(hover && !IslandModel.reduceMotion ? 1.05 : 1)
                 .contentShape(Rectangle())
                 .onHover { hover = $0 }
+                .accessibilityAddTraits(isOn ? [.isSelected] : [])
+                .animation(.easeOut(duration: 0.18), value: isOn)
                 .animation(.easeOut(duration: 0.12), value: hover)
                 .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
         }
@@ -1395,6 +1402,7 @@ struct SpeakerButton: View {
     @ObservedObject private var link = SpeakerLink.shared
     var size: CGFloat = 13
     var macStyle = false
+    var tint = Color.white
 
     var body: some View {
         if link.isAvailable {
@@ -1403,7 +1411,7 @@ struct SpeakerButton: View {
                 if link.isBusy {
                     ProgressView().controlSize(.mini).frame(width: size + 6, height: size + 6)
                 } else if macStyle {
-                    MacMediaButton(systemName: "hifispeaker.fill", size: size, isOn: active, secondary: true) { model.toggleSpeaker() }
+                    MacMediaButton(systemName: "hifispeaker.fill", size: size, isOn: active, secondary: true, tint: tint) { model.toggleSpeaker() }
                 } else {
                     IconButton(systemName: active ? "hifispeaker.fill" : "hifispeaker", size: size) { model.toggleSpeaker() }
                         .foregroundStyle(active ? Color.white : Color.white.opacity(0.55))

@@ -330,7 +330,7 @@ struct MusicCard: View {
                         volumeTouch += 1
                     }
                 }
-                SpeakerButton(model: model, size: 12, macStyle: true)
+                SpeakerButton(model: model, size: 12, macStyle: true, tint: accent)
             }
         }
         .overlay(alignment: .trailing) {
@@ -350,7 +350,7 @@ struct MusicCard: View {
     }
 
     private func toggle(_ symbol: String, on: Bool, _ title: String, _ action: @escaping () -> Void) -> some View {
-        MacMediaButton(systemName: symbol, size: 12, isOn: on, secondary: true, action: action)
+        MacMediaButton(systemName: symbol, size: 12, isOn: on, secondary: true, tint: Color(model.coverPalette.accent), action: action)
             .help(title)
             .accessibilityLabel(title)
     }
