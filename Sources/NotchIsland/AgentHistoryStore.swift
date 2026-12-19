@@ -2,14 +2,15 @@ import AppKit
 import NotchIslandCore
 import SwiftUI
 
-/// Recent Claude and Codex sessions and how much of the Codex limit is used, read from the files both
-/// apps keep on this Mac. Nothing is sent anywhere; only titles, times and states are read.
+/// Recent Claude and Codex sessions and how much of their limits is used, read from the files both apps
+/// keep on this Mac: only titles, times and states. Claude's usage comes from Claude Code in the terminal,
+/// which asks for it itself (`claude -p /usage`: no model call, so it costs nothing of the limit).
 @MainActor
 final class AgentHistoryStore: ObservableObject {
     static let shared = AgentHistoryStore()
 
     @Published private(set) var sessions: [CodingAgent: [RecentSession]] = [:]
-    /// Claude tells its limits only to the terminal version's status line, so there is no entry for it.
+    /// No entry = unknown (for Claude: not logged in with `claude auth login`).
     @Published private(set) var limits: [CodingAgent: AgentLimit] = [:]
     /// The limit has just crossed 90 %.
     var onAlmostOut: ((CodingAgent, AgentLimit) -> Void)?
@@ -17,6 +18,8 @@ final class AgentHistoryStore: ObservableObject {
     private var loading = false
     private var timer: Timer?
     private var warned: [CodingAgent: Date] = [:]
+    /// Asking didn't help (no Claude Code, not logged in, offline): leave it alone for a while.
+    private var usageFailed = FailureMemo<String>(retryAfter: 15 * 60)
 
     /// Rarely by itself (for the 90 % warning), and whenever the island opens.
     func start() {
@@ -34,6 +37,7 @@ final class AgentHistoryStore: ObservableObject {
         Task {
             let found = await Task.detached(priority: .utility) { Self.read() }.value
             loading = false
+            updateClaudeUsage(fetchedAt: found.claudeFetchedAt)
             if found.sessions != sessions { withAnimation(IslandModel.spring) { sessions = found.sessions } }
             if found.limits != limits { withAnimation(IslandModel.spring) { limits = found.limits } }
             for (agent, limit) in found.limits where limit.isAlmostOut {
@@ -46,6 +50,47 @@ final class AgentHistoryStore: ObservableObject {
         }
     }
 
+    private var asking = false
+
+    /// Shows what's known at once and asks for newer numbers when they're over 3 minutes old.
+    private func updateClaudeUsage(fetchedAt: Date?) {
+        guard !asking, !Snapshots.active, fetchedAt.map({ Date().timeIntervalSince($0) > 180 }) ?? true,
+              usageFailed.shouldTry("claude", now: Date()), let claude = ClaudeCodeBrain.executable else { return }
+        asking = true
+        Task {
+            await Task.detached(priority: .utility) { Self.askClaudeUsage(claude) }.value
+            let fresh = await Task.detached(priority: .utility) { Self.claudeUsage() }.value
+            asking = false
+            guard let fresh, Date().timeIntervalSince(fresh.fetchedAt) < 180 else {
+                debugLog("claude usage: no fresh numbers")
+                return usageFailed.failed("claude", now: Date())
+            }
+            debugLog("claude usage: \(fresh.limit.usedPercent)%")
+            refresh()
+        }
+    }
+
+    private nonisolated static func askClaudeUsage(_ executable: URL) {
+        let p = Process()
+        p.executableURL = executable
+        p.currentDirectoryURL = FileManager.default.temporaryDirectory
+        // Safe mode skips hooks, plugins and MCP servers: faster, and it doesn't show up as a session in the island.
+        p.arguments = ["-p", "/usage", "--safe-mode", "--no-session-persistence"]
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return }
+        let watchdog = DispatchWorkItem { if p.isRunning { p.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: watchdog)
+        p.waitUntilExit()
+        watchdog.cancel()
+    }
+
+    private nonisolated static func claudeUsage() -> (limit: AgentLimit, fetchedAt: Date)? {
+        let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude.json")
+        return (try? Data(contentsOf: file)).flatMap { AgentHistoryParser.claudeLimit($0, now: Date()) }
+    }
+
     func fillForSnapshots() {
         let now = Date()
         func s(_ id: String, _ title: String, _ st: RecentSession.Status, _ ago: TimeInterval) -> RecentSession {
@@ -53,7 +98,8 @@ final class AgentHistoryStore: ObservableObject {
         }
         sessions = [.claude: [s("1", "Редизайн острова", .done, 600), s("2", "Превью окон в Dock", .done, 90_000), s("3", "Звуки уведомлений", .interrupted, 200_000)],
                     .codex: [s("4", "Первая сессия", .done, 3000), s("5", "Вторая сессия", .failed, 180_000)]]
-        limits = [.codex: AgentLimit(usedPercent: 86, resetsAt: now.addingTimeInterval(4 * 86400))]
+        limits = [.claude: AgentLimit(usedPercent: 67, resetsAt: now.addingTimeInterval(3 * 3600)),
+                  .codex: AgentLimit(usedPercent: 86, resetsAt: now.addingTimeInterval(4 * 86400))]
     }
 
     static func open(_ session: RecentSession, of agent: CodingAgent) {
@@ -73,6 +119,7 @@ final class AgentHistoryStore: ObservableObject {
     private struct Found: Sendable {
         var sessions: [CodingAgent: [RecentSession]] = [:]
         var limits: [CodingAgent: AgentLimit] = [:]
+        var claudeFetchedAt: Date?
     }
 
     private nonisolated static let keep = 12
@@ -89,6 +136,12 @@ final class AgentHistoryStore: ObservableObject {
             .map { stale($0, after: 3600) }
             .sorted { $0.updatedAt > $1.updatedAt }
             .prefix(keep))
+
+        if let usage = claudeUsage() {
+            out.claudeFetchedAt = usage.fetchedAt
+            // Hours-old numbers would mislead.
+            if Date().timeIntervalSince(usage.fetchedAt) < 3600 { out.limits[.claude] = usage.limit }
+        }
 
         let codex = home.appendingPathComponent(".codex")
         let names = (try? String(contentsOf: codex.appendingPathComponent("session_index.jsonl"), encoding: .utf8))

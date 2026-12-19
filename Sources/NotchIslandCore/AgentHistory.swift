@@ -92,6 +92,26 @@ public enum AgentHistoryParser {
         return (status, limit)
     }
 
+    /// The usage Claude Code in the terminal last fetched, kept in `~/.claude.json`: the fuller of the 5-hour
+    /// and weekly windows, and when it was fetched. Nothing else in that file is looked at.
+    public static func claudeLimit(_ config: Data, now: Date) -> (limit: AgentLimit, fetchedAt: Date)? {
+        guard let root = try? JSONSerialization.jsonObject(with: config) as? [String: Any],
+              let cache = root["cachedUsageUtilization"] as? [String: Any],
+              let at = (cache["fetchedAtMs"] as? NSNumber)?.doubleValue,
+              let windows = (cache["utilization"] as? [String: Any])?["limits"] as? [[String: Any]] else { return nil }
+        let iso = ISO8601DateFormatter()
+        let found = windows.compactMap { w -> AgentLimit? in
+            guard ["session", "weekly_all"].contains(w["kind"] as? String ?? ""),
+                  let used = (w["percent"] as? NSNumber)?.doubleValue else { return nil }
+            let text = (w["resets_at"] as? String)?.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
+            let resets = text.flatMap(iso.date(from:))
+            // A window that has been reset since starts from zero.
+            if let resets, resets <= now { return AgentLimit(usedPercent: 0, resetsAt: nil) }
+            return AgentLimit(usedPercent: min(100, max(0, Int(used.rounded()))), resetsAt: resets)
+        }
+        return found.max { $0.usedPercent < $1.usedPercent }.map { ($0, Date(timeIntervalSince1970: at / 1000)) }
+    }
+
     static func codexLimit(_ d: [String: Any]) -> AgentLimit? {
         let windows = ["primary", "secondary"].compactMap { d[$0] as? [String: Any] }.compactMap { w -> AgentLimit? in
             guard let used = (w["used_percent"] as? NSNumber)?.doubleValue else { return nil }
