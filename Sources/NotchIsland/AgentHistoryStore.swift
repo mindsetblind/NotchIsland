@@ -33,6 +33,16 @@ final class AgentHistoryStore: ObservableObject {
         timer = t
     }
 
+    static var hasClaude: Bool { ClaudeCodeBrain.executable != nil }
+    var isAskingClaude: Bool { asking }
+
+    /// "Проверить": ask again now, whatever failed a minute ago.
+    func retry() {
+        usageFailed.succeeded("claude")
+        usageFailed.succeeded("codex")
+        refresh()
+    }
+
     func refresh() {
         guard !loading else { again = true; return }
         loading = true
@@ -56,7 +66,7 @@ final class AgentHistoryStore: ObservableObject {
         }
     }
 
-    private var asking = false
+    @Published private var asking = false
     private var codexLive: (limit: AgentLimit, fetchedAt: Date)?
     private var askingCodex = false
 

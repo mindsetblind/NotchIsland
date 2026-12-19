@@ -44,7 +44,7 @@ struct UpdateSettings: View {
     @ObservedObject private var updates = Updates.shared
 
     var body: some View {
-        Section("Обновления") {
+        SettingsSection {
             if updates.available {
                 Toggle("Проверять обновления автоматически", isOn: Binding(get: { updates.automaticallyChecks },
                                                                           set: { updates.automaticallyChecks = $0 }))
@@ -59,6 +59,6 @@ struct UpdateSettings: View {
             } else {
                 Text("Обновления работают в собранном приложении (NotchIsland.app).").foregroundStyle(.secondary)
             }
-        }
+        } header: { SettingsHeader("Обновления") }
     }
 }

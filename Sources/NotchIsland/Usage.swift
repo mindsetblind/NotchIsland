@@ -156,54 +156,46 @@ struct UsageSettings: View {
         let unused = UsageEvent.allCases.filter { (totals[$0.rawValue] ?? 0) == 0 }
         let top = max(1, used.first.map { totals[$0.rawValue] ?? 0 } ?? 1)
 
-        Form {
-            Section {
-                Toggle("Считать, чем я пользуюсь", isOn: $settings.usageStats)
-                Text("Только счётчики по дням — без названий файлов, треков и текста. Хранится на этом Mac и никуда не отправляется.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Picker("Период", selection: $window) {
+        SettingsSection {
+            Toggle("Считать, чем я пользуюсь", isOn: $settings.usageStats)
+            if settings.usageStats {
+                SettingsPicker("Период", selection: $window) {
                     Text("7 дней").tag(7)
                     Text("30 дней").tag(30)
                 }
                 .pickerStyle(.segmented)
-                Text("Активных дней: \(usage.log.activeDays(lastDays: window)) из \(window)").foregroundStyle(.secondary)
-            }
-            Section("Пользуюсь") {
-                if used.isEmpty {
-                    Text("Пока пусто — статистика появится по мере работы").foregroundStyle(.secondary)
-                }
-                ForEach(used, id: \.self) { e in
-                    let n = totals[e.rawValue] ?? 0
-                    HStack(spacing: 10) {
-                        Text(e.title).lineLimit(1)
-                        Spacer(minLength: 8)
-                        GeometryReader { geo in
-                            Capsule().fill(Color.accentColor.opacity(0.7))
-                                .frame(width: max(3, geo.size.width * CGFloat(n) / CGFloat(top)))
-                                .frame(maxWidth: .infinity, alignment: .trailing)
+                DisclosureGroup("Активных дней: \(usage.log.activeDays(lastDays: window)) из \(window)") {
+                    ForEach(used, id: \.self) { e in
+                        let n = totals[e.rawValue] ?? 0
+                        HStack(spacing: 10) {
+                            Text(e.title).lineLimit(1)
+                            Spacer(minLength: 8)
+                            GeometryReader { geo in
+                                Capsule().fill(.white.opacity(0.7))
+                                    .frame(width: max(3, geo.size.width * CGFloat(n) / CGFloat(top)))
+                                    .frame(maxWidth: .infinity, alignment: .trailing)
+                            }
+                            .frame(width: 120, height: 6)
+                            Text("\(n)").monospacedDigit().frame(width: 36, alignment: .trailing)
                         }
-                        .frame(width: 120, height: 6)
-                        Text("\(n)").monospacedDigit().frame(width: 36, alignment: .trailing)
+                    }
+                    if !unused.isEmpty {
+                        Text("Ни разу: " + unused.map(\.title).joined(separator: " · ")).font(.callout).foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Spacer()
+                        Button(copied ? "Скопировано" : "Скопировать отчёт") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(usage.report(lastDays: window), forType: .string)
+                            copied = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
+                        }
+                        Button("Сбросить", role: .destructive) { usage.reset() }
                     }
                 }
             }
-            Section("Ни разу за \(window) дн.") {
-                Text(unused.map(\.title).joined(separator: " · "))
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Section {
-                HStack {
-                    Button(copied ? "Скопировано ✓" : "Скопировать отчёт") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(usage.report(lastDays: window), forType: .string)
-                        copied = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
-                    }
-                    Spacer()
-                    Button("Сбросить", role: .destructive) { usage.reset() }
-                }
-            }
+        } header: {
+            SettingsHeader("Статистика", info: "Только счётчики по дням, без названий файлов, треков и текста. Хранится на этом Mac и никуда не отправляется.")
         }
-        .formStyle(.grouped)
     }
 }

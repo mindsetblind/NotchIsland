@@ -43,7 +43,7 @@ final class DeveloperMonitor: ObservableObject {
     func receive(_ data: Data, connection fd: Int32) {
         defer { close(fd) }
         guard isEnabled else {
-            HookSocketServer.reply(fd, ["ok": false, "error": "Developer Mode is off (NotchIsland → Настройки → Разработка)"])
+            HookSocketServer.reply(fd, ["ok": false, "error": "Developer Mode is off (NotchIsland → Настройки → Агенты)"])
             return
         }
         let event: DevEvent

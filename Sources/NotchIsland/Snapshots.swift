@@ -45,6 +45,16 @@ enum Snapshots {
             frame.cacheDisplay(in: frame.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("settings-\(pane.rawValue).png"))
         }
+        for page in 0..<3 {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: IntroView(model: model, page: page) {}))
+            w.setContentSize(IntroView.size)
+            w.orderFrontRegardless()
+            pump(1.5)
+            guard let view = w.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("intro-\(page).png"))
+            w.orderOut(nil)
+        }
     }
 
     private static func render(to dir: URL) {

@@ -55,7 +55,7 @@ final class OpenAICompatibleBrain: PetBrain, @unchecked Sendable {
         case noKey, unreachable(String), http(Int, String), noAnswer
         var errorDescription: String? {
             switch self {
-            case .noKey: return "Нужен ключ Groq: возьми его на console.groq.com/keys и вставь в Настройках → Pet-помощник"
+            case .noKey: return "Нужен ключ Groq: возьми его на console.groq.com/keys и вставь в Настройках → Pet"
             case .unreachable(let what): return "Нет связи с \(what)"
             case .http(let code, let message): return "Модель ответила ошибкой \(code): \(message)"
             case .noAnswer: return "Модель не дала ответа — попробуй переформулировать"
@@ -345,12 +345,12 @@ struct PetBrainSettings: View {
     @State private var status = ""
 
     var body: some View {
-        Picker("Мозг", selection: $settings.petProvider) {
+        SettingsPicker("Мозг", selection: $settings.petProvider) {
             ForEach(PetProvider.allCases) { Text($0.title).tag($0) }
         }
         switch settings.petProvider {
         case .groq:
-            SecureField("Ключ Groq", text: $key, prompt: Text("gsk_…"))
+            SettingsField(title: "Ключ Groq", text: $key, prompt: "gsk_…", secure: true)
                 .onSubmit(saveKey)
                 .onChange(of: key) { _, _ in status = "" }
             HStack {
@@ -359,7 +359,7 @@ struct PetBrainSettings: View {
                 if !status.isEmpty { Text(status).font(.callout).foregroundStyle(.secondary) }
                 Button("Сохранить и проверить", action: saveKey)
             }
-            Picker("Модель", selection: $settings.petGroqModel) {
+            SettingsPicker("Модель", selection: $settings.petGroqModel) {
                 Text("Автоматически").tag("")
                 ForEach(models.filter { !$0.contains("whisper") && !$0.contains("tts") && !$0.contains("guard") }, id: \.self) { Text($0).tag($0) }
             }
@@ -367,11 +367,11 @@ struct PetBrainSettings: View {
             Text("Groq отвечает за доли секунды; бесплатного ключа хватает с запасом. Запрос и имена файлов, которые pet смотрит, уходят в Groq.")
                 .font(.callout).foregroundStyle(.secondary)
         case .ollama:
-            TextField("Модель Ollama", text: $settings.petOllamaModel, prompt: Text("qwen2.5:7b"))
+            SettingsField(title: "Модель Ollama", text: $settings.petOllamaModel, prompt: "qwen2.5:7b")
             Text("Всё работает на этом Mac, без интернета. Установи Ollama (ollama.com) и скачай модель командой «ollama pull \(settings.petOllamaModel)».")
                 .font(.callout).foregroundStyle(.secondary)
         case .claude:
-            Picker("Модель", selection: $settings.petModel) {
+            SettingsPicker("Модель", selection: $settings.petModel) {
                 Text("Sonnet — точнее").tag("sonnet")
                 Text("Haiku — быстрее").tag("haiku")
             }

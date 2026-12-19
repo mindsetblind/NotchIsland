@@ -259,6 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         watcher.onChange = { [weak self] room in self?.model.setMenuRoom(room) }
         watcher.start()
+        IntroWindow.shared.showIfFirstRun(model: model)
     }
 
     private var targetScreen: NSScreen? { screen }
@@ -467,6 +468,7 @@ MainActor.assumeIsolated {
 signal(SIGPIPE, SIG_IGN)
 
 MainActor.assumeIsolated {
+    IntroWindow.markFirstRun()   // before the settings are read and written
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate

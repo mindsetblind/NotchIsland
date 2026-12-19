@@ -843,10 +843,7 @@ private struct LampSwitch: View {
             HStack {
                 Text(lamp.name).font(.system(size: 13)).lineLimit(1).foregroundStyle(.white.opacity(on ? 1 : 0.65))
                 Spacer()
-                Capsule().fill(.white.opacity(on ? 0.92 : 0.16)).frame(width: 36, height: 20)
-                    .overlay(alignment: on ? .trailing : .leading) {
-                        Circle().fill(on ? .black : .white).frame(width: 16, height: 16).padding(2)
-                    }
+                IslandSwitch(isOn: on)
             }
             .padding(.horizontal, 4)
             .frame(height: 30)
