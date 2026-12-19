@@ -609,7 +609,7 @@ final class IslandModel: ObservableObject {
         AgentHistoryStore.shared.onAlmostOut = { [weak self] agent, limit in
             guard let self, self.settings.agentLimitAlert else { return }
             let reset = limit.resetText(now: Date()).map { ", " + $0 } ?? ""
-            self.post(.agent, "limit", .notice(Notice(symbol: "gauge.with.needle", title: "Лимит \(agent.name) почти кончился" + reset,
+            self.post(.agent, "limit", .notice(Notice(symbol: "gauge.with.needle", title: "Лимит \(agent.name) \(limit.isOut ? "закончился" : "почти кончился")" + reset,
                                                       detail: "\(limit.usedPercent)%", tab: .agents, agent: agent)), duration: 5)
         }
         AgentHistoryStore.shared.start()

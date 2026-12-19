@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Recent Claude and Codex sessions and how much of their limits is used, read from the files both apps
 /// keep on this Mac: only titles, times and states. Claude's usage comes from Claude Code in the terminal,
-/// which asks for it itself (`claude -p /usage`: no model call, so it costs nothing of the limit).
+/// which asks for it itself (`claude -p /usage`), Codex's from its own app server. Neither calls a model, so
+/// asking costs nothing of the limit.
 @MainActor
 final class AgentHistoryStore: ObservableObject {
     static let shared = AgentHistoryStore()
@@ -16,6 +17,7 @@ final class AgentHistoryStore: ObservableObject {
     var onAlmostOut: ((CodingAgent, AgentLimit) -> Void)?
 
     private var loading = false
+    private var again = false
     private var timer: Timer?
     private var warned: [CodingAgent: Date] = [:]
     /// Asking didn't help (no Claude Code, not logged in, offline): leave it alone for a while.
@@ -32,12 +34,16 @@ final class AgentHistoryStore: ObservableObject {
     }
 
     func refresh() {
-        guard !loading else { return }
+        guard !loading else { again = true; return }
         loading = true
         Task {
-            let found = await Task.detached(priority: .utility) { Self.read() }.value
+            var found = await Task.detached(priority: .utility) { Self.read() }.value
+            if let live = codexLive, Date().timeIntervalSince(live.fetchedAt) < 3600 { found.limits[.codex] = live.limit }
             loading = false
+            // Fresh limits arrived meanwhile.
+            defer { if again { again = false; refresh() } }
             updateClaudeUsage(fetchedAt: found.claudeFetchedAt)
+            updateCodexUsage()
             if found.sessions != sessions { withAnimation(IslandModel.spring) { sessions = found.sessions } }
             if found.limits != limits { withAnimation(IslandModel.spring) { limits = found.limits } }
             for (agent, limit) in found.limits where limit.isAlmostOut {
@@ -51,6 +57,67 @@ final class AgentHistoryStore: ObservableObject {
     }
 
     private var asking = false
+    private var codexLive: (limit: AgentLimit, fetchedAt: Date)?
+    private var askingCodex = false
+
+    /// Session files only know what was used on this Mac at the time, so Codex itself is asked too.
+    private func updateCodexUsage() {
+        guard !askingCodex, !Snapshots.active, codexLive.map({ Date().timeIntervalSince($0.fetchedAt) > 180 }) ?? true,
+              usageFailed.shouldTry("codex", now: Date()), let codex = Self.codexExecutable else { return }
+        askingCodex = true
+        Task {
+            let limit = await Task.detached(priority: .utility) { Self.askCodexUsage(codex) }.value
+            askingCodex = false
+            guard let limit else {
+                debugLog("codex usage: no answer")
+                return usageFailed.failed("codex", now: Date())
+            }
+            debugLog("codex usage: \(limit.usedPercent)%")
+            codexLive = (limit, Date())
+            refresh()
+        }
+    }
+
+    private static var codexExecutable: URL? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex", "/Applications/Codex.app/Contents/Resources/codex",
+                "\(home)/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) }.map(URL.init(fileURLWithPath:))
+    }
+
+    private nonisolated static func askCodexUsage(_ executable: URL) -> AgentLimit? {
+        let p = Process()
+        p.executableURL = executable
+        p.arguments = ["app-server"]
+        p.currentDirectoryURL = FileManager.default.temporaryDirectory
+        let input = Pipe(), output = Pipe()
+        p.standardInput = input
+        p.standardOutput = output
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let watchdog = DispatchWorkItem { if p.isRunning { p.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 15, execute: watchdog)
+        defer {
+            watchdog.cancel()
+            if p.isRunning { p.terminate() }
+        }
+        let messages = [#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"limits-reader","version":"1.0"}}}"#,
+                        #"{"method":"initialized"}"#, #"{"id":2,"method":"account/rateLimits/read"}"#]
+        guard (try? input.fileHandleForWriting.write(contentsOf: Data((messages.joined(separator: "\n") + "\n").utf8))) != nil else { return nil }
+        var buffer = Data()
+        while true {
+            let chunk = output.fileHandleForReading.availableData
+            if chunk.isEmpty { return nil }   // it quit
+            buffer.append(chunk)
+            while let end = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+                let line = Data(buffer[buffer.startIndex..<end])
+                buffer = Data(buffer[buffer.index(after: end)...])
+                if let limit = AgentHistoryParser.codexLimit(answer: line, id: 2) { return limit }
+                // Answered, but with an error (not logged in, offline).
+                if line.starts(with: Data(#"{"id":2,"#.utf8)) { return nil }
+            }
+        }
+    }
 
     /// Shows what's known at once and asks for newer numbers when they're over 3 minutes old.
     private func updateClaudeUsage(fetchedAt: Date?) {
@@ -148,11 +215,12 @@ final class AgentHistoryStore: ObservableObject {
             .map(AgentHistoryParser.codexIndex) ?? [:]
         var threads: [RecentSession] = []
         for file in newest(in: codex.appendingPathComponent("sessions"), count: 30, where: { $0.hasPrefix("rollout-") && $0.hasSuffix(".jsonl") }) {
-            if threads.count >= keep, out.limits[.codex] != nil { break }
+            if threads.count >= keep { break }
             let name = file.url.deletingPathExtension().lastPathComponent
             guard name.count > 36, let tail = read(file.url, bytes: 256 * 1024, fromEnd: true) else { continue }
             let (status, limit) = AgentHistoryParser.codexTail(tail)
-            if out.limits[.codex] == nil, let limit {
+            // Hours-old numbers would mislead: it may have been used elsewhere since.
+            if out.limits[.codex] == nil, let limit, Date().timeIntervalSince(file.date) < 3600 {
                 // A window that has already been reset says nothing about now.
                 out.limits[.codex] = (limit.resetsAt ?? .distantFuture) > Date() ? limit : AgentLimit(usedPercent: 0, resetsAt: nil)
             }

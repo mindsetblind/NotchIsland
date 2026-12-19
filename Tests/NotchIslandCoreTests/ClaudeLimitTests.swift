@@ -28,3 +28,14 @@ struct ClaudeLimitTests {
         #expect(AgentHistoryParser.claudeLimit(Data("[]".utf8), now: Date()) == nil)
     }
 }
+
+struct CodexLimitAnswerTests {
+    @Test func readsTheLiveAnswer() throws {
+        let line = Data(#"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":0,"resetsAt":100},"secondary":{"usedPercent":100,"resetsAt":200}}}}"#.utf8)
+        let limit = try #require(AgentHistoryParser.codexLimit(answer: line, id: 2))
+        #expect(limit == AgentLimit(usedPercent: 100, resetsAt: Date(timeIntervalSince1970: 200)))
+        #expect(limit.isOut)
+        #expect(AgentHistoryParser.codexLimit(answer: line, id: 1) == nil)
+        #expect(AgentHistoryParser.codexLimit(answer: Data(#"{"id":2,"error":{"code":-1}}"#.utf8), id: 2) == nil)
+    }
+}

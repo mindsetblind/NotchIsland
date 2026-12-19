@@ -70,7 +70,7 @@ private struct LimitTile: View {
                     }
                     .frame(height: 4)
                     .padding(.top, 10)
-                    Text(["занято", limit.resetText(now: Date())].compactMap { $0 }.joined(separator: " · "))
+                    Text([limit.isOut ? "закончился" : "занято", limit.resetText(now: Date())].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 12)).foregroundStyle(.white.opacity(0.62)).lineLimit(1)
                         .padding(.top, 8)
                 } else if let latest {

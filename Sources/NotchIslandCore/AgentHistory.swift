@@ -25,6 +25,7 @@ public struct AgentLimit: Equatable, Sendable {
     public init(usedPercent: Int, resetsAt: Date?) { self.usedPercent = usedPercent; self.resetsAt = resetsAt }
 
     public var isAlmostOut: Bool { usedPercent >= 90 }
+    public var isOut: Bool { usedPercent >= 100 }
 
     /// "сброс через 2 ч", "сброс в четверг".
     public func resetText(now: Date, calendar: Calendar = .current) -> String? {
@@ -112,11 +113,18 @@ public enum AgentHistoryParser {
         return found.max { $0.usedPercent < $1.usedPercent }.map { ($0, Date(timeIntervalSince1970: at / 1000)) }
     }
 
+    /// One line of `codex app-server`: the answer to `account/rateLimits/read` sent with this id.
+    public static func codexLimit(answer line: Data, id: Int) -> AgentLimit? {
+        guard let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any], d["id"] as? Int == id,
+              let limits = (d["result"] as? [String: Any])?["rateLimits"] as? [String: Any] else { return nil }
+        return codexLimit(limits)
+    }
+
     static func codexLimit(_ d: [String: Any]) -> AgentLimit? {
         let windows = ["primary", "secondary"].compactMap { d[$0] as? [String: Any] }.compactMap { w -> AgentLimit? in
-            guard let used = (w["used_percent"] as? NSNumber)?.doubleValue else { return nil }
+            guard let used = ((w["used_percent"] ?? w["usedPercent"]) as? NSNumber)?.doubleValue else { return nil }
             return AgentLimit(usedPercent: min(100, max(0, Int(used.rounded()))),
-                              resetsAt: (w["resets_at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) })
+                              resetsAt: ((w["resets_at"] ?? w["resetsAt"]) as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) })
         }
         return windows.max { $0.usedPercent < $1.usedPercent }
     }
