@@ -6,10 +6,13 @@ import NotchIslandCore
 @MainActor
 final class LyricsService: ObservableObject {
     @Published private(set) var line: String?
+    enum Status { case off, loading, found, missing }
+    @Published private(set) var status = Status.off
 
     private var key: String?
     private var lyrics: SyncedLyrics?
     private var cache = LRUCache<String, SyncedLyrics>(capacity: 30)
+    /// The library answered and has no words for it: no point in asking again soon.
     private var missing = FailureMemo<String>(retryAfter: 30 * 60)
     private var fetch: Task<Void, Never>?
     private var tick: DispatchWorkItem?
@@ -18,19 +21,26 @@ final class LyricsService: ObservableObject {
         tick?.cancel()
         // A browser video's title is rarely "artist + track".
         guard enabled, let np, np.source != .youtube, !np.title.isEmpty else {
-            fetch?.cancel()
+            stopLoading()
             key = nil
             lyrics = nil
+            set(.off)
             return show(nil)
         }
         if np.trackKey != key {
+            stopLoading()
             key = np.trackKey
-            fetch?.cancel()
             lyrics = cache.value(for: np.trackKey)
             show(nil)
-            if lyrics == nil, missing.shouldTry(np.trackKey, now: Date()) { load(np) }
         }
-        guard let lyrics else { return }
+        guard let lyrics else {
+            if !missing.shouldTry(np.trackKey, now: Date()) { return set(.missing) }
+            set(.loading)
+            // Right after a track change players may not know its length yet; the next update will.
+            if fetch == nil, np.duration > 0 { load(np) }
+            return
+        }
+        set(.found)
         let position = np.position(at: Date())
         show(lyrics.line(at: position))
         // One wake-up per line, only while playing.
@@ -38,6 +48,15 @@ final class LyricsService: ObservableObject {
         let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.update(np, enabled: true) } }
         tick = work
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0.05, next - position + 0.02), execute: work)
+    }
+
+    private func stopLoading() {
+        fetch?.cancel()
+        fetch = nil
+    }
+
+    private func set(_ value: Status) {
+        if value != status { status = value }
     }
 
     private func show(_ text: String?) {
@@ -52,22 +71,54 @@ final class LyricsService: ObservableObject {
     }()
 
     private func load(_ np: NowPlaying) {
-        var c = URLComponents(string: "https://lrclib.net/api/get")!
-        c.queryItems = [.init(name: "track_name", value: np.title), .init(name: "artist_name", value: np.artist),
-                        .init(name: "album_name", value: np.album), .init(name: "duration", value: String(Int(np.duration.rounded())))]
-        guard let url = c.url else { return }
         let key = np.trackKey
         fetch = Task { [weak self] in
-            let answer = try? await Self.session.data(from: url)
+            let answer = await Self.find(np)
             guard let self, !Task.isCancelled, self.key == key else { return }
-            let json = answer.flatMap { try? JSONSerialization.jsonObject(with: $0.0) as? [String: Any] }
-            guard let found = (json?["syncedLyrics"] as? String).flatMap(SyncedLyrics.init(lrc:)) else {
-                return self.missing.failed(key, now: Date())
+            switch answer {
+            case .found(let lyrics):
+                self.cache.set(lyrics, for: key)
+                self.lyrics = lyrics
+            case .missing:
+                self.missing.failed(key, now: Date())
+            case .offline:
+                // A timeout says nothing about the song: try again while it still plays.
+                try? await Task.sleep(for: .seconds(10))
+                guard !Task.isCancelled, self.key == key else { return }
             }
-            self.cache.set(found, for: key)
-            self.lyrics = found
+            self.fetch = nil
             self.onLoaded?()
         }
+    }
+
+    private enum Answer { case found(SyncedLyrics), missing, offline }
+
+    /// First this very release, then the same recording on any other album.
+    private nonisolated static func find(_ np: NowPlaying) async -> Answer {
+        let exact = await ask("get", ["track_name": np.title, "artist_name": np.artist, "album_name": np.album,
+                                      "duration": String(Int(np.duration.rounded()))])
+        if let data = exact.data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let lyrics = (json["syncedLyrics"] as? String).flatMap(SyncedLyrics.init(lrc:)) {
+            debugLog("lyrics: found by album")
+            return .found(lyrics)
+        }
+        let search = await ask("search", ["track_name": LyricsMatch.cleanTitle(np.title), "artist_name": LyricsMatch.firstArtist(np.artist)])
+        if let data = search.data, let lyrics = LyricsMatch.pick(from: data, title: np.title, duration: np.duration) {
+            debugLog("lyrics: found by search")
+            return .found(lyrics)
+        }
+        debugLog("lyrics: \(search.answered ? "none for this track" : "no answer, will retry")")
+        return search.answered ? .missing : .offline
+    }
+
+    private nonisolated static func ask(_ path: String, _ query: [String: String]) async -> (data: Data?, answered: Bool) {
+        var c = URLComponents(string: "https://lrclib.net/api/" + path)!
+        c.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        // URLComponents leaves "+" alone, and servers read it as a space.
+        c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let url = c.url, let (data, response) = try? await session.data(from: url),
+              let code = (response as? HTTPURLResponse)?.statusCode else { return (nil, false) }
+        return (code == 200 ? data : nil, code < 500 && code != 429)
     }
 
     /// The position has moved on while the words were loading: the owner calls `update` again.

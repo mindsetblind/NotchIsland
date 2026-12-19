@@ -252,8 +252,8 @@ struct MusicCard: View {
                     Text([np.artist, np.source == .youtube ? "Видео" : np.source == .music ? "Музыка" : "Spotify"]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
-                    if settings.showLyrics, let line = model.lyrics.line {
-                        Text("♪ \(line)").font(.system(size: 13)).foregroundStyle(Color(model.coverPalette.soft)).lineLimit(2)
+                    if settings.showLyrics, let line = lyricLine {
+                        Text(line).font(.system(size: 13)).foregroundStyle(Color(model.coverPalette.soft)).lineLimit(2)
                             .padding(.top, 6).id(line).transition(.opacity)
                     }
                 }
@@ -296,6 +296,16 @@ struct MusicCard: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    /// Says so when there are no words, so an empty place doesn't look broken.
+    private var lyricLine: String? {
+        switch model.lyrics.status {
+        case .off: return nil
+        case .loading: return "♪ Ищу текст…"
+        case .found: return model.lyrics.line.map { "♪ " + $0 } ?? "♪"
+        case .missing: return "Для этой песни текста нет"
+        }
     }
 
     private func controls(_ accent: Color) -> some View {

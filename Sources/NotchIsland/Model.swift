@@ -195,7 +195,8 @@ final class IslandModel: ObservableObject {
             }
         }
         setUpActivities()
-        lyricsObserver = lyrics.$line.removeDuplicates().dropFirst().sink { [weak self] _ in
+        lyricsObserver = lyrics.$line.removeDuplicates().map { _ in }
+            .merge(with: lyrics.$status.removeDuplicates().map { _ in }).dropFirst(2).sink { [weak self] _ in
             // The published value is set right after this: re-render on the next turn.
             DispatchQueue.main.async { withAnimation(Self.spring) { self?.objectWillChange.send() } }
         }

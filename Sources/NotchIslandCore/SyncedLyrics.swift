@@ -28,9 +28,12 @@ public struct SyncedLyrics: Equatable, Sendable {
     }
 
     /// The line being sung at `position`; nil before the first one and during instrumental gaps (empty lines).
+    /// A pause of a few seconds between verses keeps the last line, so the island doesn't jump.
     public func line(at position: Double) -> String? {
-        guard let i = index(at: position), !lines[i].text.isEmpty else { return nil }
-        return lines[i].text
+        guard let i = index(at: position) else { return nil }
+        if !lines[i].text.isEmpty { return lines[i].text }
+        guard i > 0, i + 1 < lines.count, lines[i + 1].time - lines[i].time <= 6, !lines[i - 1].text.isEmpty else { return nil }
+        return lines[i - 1].text
     }
 
     /// When the shown line changes next, so nobody has to poll.
