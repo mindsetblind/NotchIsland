@@ -45,17 +45,20 @@ struct PetFace: View {
     let mood: PetMood
     var size: CGFloat = 18
     var gaze: CGFloat? = nil
+    var workers: [CodingAgent] = []
 
     var body: some View {
-        PetAvatar(mood: mood, catK: size / 34, gaze: gaze, accessories: [], extras: PetExtras())
+        PetAvatar(mood: mood, catK: size / 34, gaze: gaze, accessories: [], extras: PetExtras(workers: workers))
             .frame(width: size * 1.6, height: size)
     }
 }
 
-/// What the icosahedron shows besides the mood (the cat ignores it).
+/// What the pet shows besides the mood (the cat ignores it).
 struct PetExtras {
     var progress: Double? = nil
     var agents = 0
+    /// Agents at work: the eyes take their look.
+    var workers: [CodingAgent] = []
     /// Assemble from flying faces when it first appears.
     var entrance = false
     /// The pet that always sits by the notch: may unfold now and then after a long idle stretch.
@@ -76,7 +79,7 @@ struct PetAvatar: View {
         if settings.petStyle == PetStyle.cat.rawValue {
             CatView(mood: mood.catFallback, pointsPerCSSPixel: catK, gaze: gaze, accessories: accessories)
         } else if settings.petStyle == PetStyle.eyes.rawValue {
-            EyesView(mood: mood, gaze: gaze)
+            EyesView(mood: mood, gaze: gaze, workers: extras.workers)
         } else if Snapshots.active {
             GeometryReader { geo in
                 Image(nsImage: IcosaNSView.still(mood: mood, size: geo.size))

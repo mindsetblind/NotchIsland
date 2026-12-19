@@ -246,15 +246,12 @@ struct CompactMusicView: View {
     var body: some View {
         let playing = model.nowPlaying?.isPlaying ?? false
         EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height, ears: model.ears(for: model.state)) {
-            HStack(spacing: 6) {
-                ArtworkView(image: model.artwork, size: 24, corner: 7).opacity(playing ? 1 : 0.5)
-                if let agent = model.agentBesideMusic { AgentIcon(agent: agent, size: 19) }
-            }
+            ArtworkView(image: model.artwork, size: 24, corner: 7).opacity(playing ? 1 : 0.5)
         } right: {
             if model.showsPet {
                 // Its eyes bounce like equalizer bars while music plays and close on pause.
                 PetView(mood: model.restingPetMood, size: 17, gaze: model.petGaze, accessories: model.petAccessories,
-                        extras: PetExtras(agents: model.petAgents))
+                        extras: PetExtras(agents: model.petAgents, workers: model.claude.workingAgents))
             } else {
                 EqualizerView(isPlaying: playing, tint: Color(model.coverPalette.accent))
                     .frame(width: 22, height: 16)
@@ -273,7 +270,7 @@ struct PetEarView: View {
         HStack(spacing: 0) {
             Spacer().frame(width: model.notchSize.width)
             PetView(mood: model.petMood, size: 17, gaze: model.petGaze, accessories: model.petAccessories,
-                    extras: PetExtras(agents: model.petAgents, entrance: PetEntrance.once(), easterEgg: true))
+                    extras: PetExtras(agents: model.petAgents, workers: model.claude.workingAgents, entrance: PetEntrance.once(), easterEgg: true))
                 .frame(maxWidth: .infinity)
         }
         .frame(height: model.notchSize.height)

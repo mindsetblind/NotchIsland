@@ -177,7 +177,7 @@ struct DeskWidgetView: View {
                 // Covered by other windows → no SceneKit view, no frames rendered.
                 if state.visible {
                     PetView(mood: model.petMood, size: 62, accessories: model.petAccessories,
-                            extras: PetExtras(agents: model.petAgents))
+                            extras: PetExtras(agents: model.petAgents, workers: model.claude.workingAgents))
                 } else {
                     Color.clear
                 }

@@ -331,9 +331,10 @@ final class IslandModel: ObservableObject {
         let room = activities.shownAlert == nil ? menuRoom : .infinity
         switch state {
         case .idle: return EarFit(left: 0, right: showsPet ? Self.petEar : 0)
-        case .music, .agent:
-            if agentBesideMusic != nil { return EarFit(ear: 64, minLeft: 58, menuRoom: room) }
-            return state == .music ? EarFit(ear: 52, minLeft: 38, menuRoom: room) : EarFit(ear: 60, minLeft: 36, menuRoom: room)
+        case .agent where nowPlaying?.isPlaying != true:
+            // Nothing on the left: the pet thinks on the right, next to the clock.
+            return EarFit(left: 0, right: claude.isAnyWaiting ? Self.petEar : showsPet ? 92 : 72)
+        case .music, .agent: return EarFit(ear: 52, minLeft: 38, menuRoom: room)
         case .notice: return EarFit(ear: 80, minLeft: 46, menuRoom: room)
         case .charging, .device, .color, .agentPeek: return EarFit(left: 80, right: 80)
         case .drop, .permission, .expanded: return EarFit(left: 0, right: 0)
@@ -350,12 +351,6 @@ final class IslandModel: ObservableObject {
     struct CompactLine: Equatable {
         let text: String
         let color: Color
-    }
-
-    /// An agent works while music plays: its icon goes beside the cover.
-    var agentBesideMusic: CodingAgent? {
-        guard nowPlaying?.isPlaying == true else { return nil }
-        return claude.leadingSession?.agent
     }
 
     func compactLine(_ state: IslandState) -> CompactLine? {

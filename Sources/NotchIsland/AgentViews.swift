@@ -84,7 +84,7 @@ private struct AnswerButton: View {
     }
 }
 
-// MARK: - Collapsed: the agent's icon on the left, its clock (or the pet, when it waits for you) on the right
+// MARK: - Collapsed: the pet thinks beside the clock, or looks at you when an agent waits for an answer
 
 struct AgentCompactView: View {
     @ObservedObject var model: IslandModel
@@ -94,27 +94,23 @@ struct AgentCompactView: View {
         if model.nowPlaying?.isPlaying == true {
             CompactMusicView(model: model)
         } else {
-            let session = claude.leadingSession
             EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height, ears: model.ears(for: .agent)) {
-                AgentIcon(agent: session?.agent ?? .claude, size: 20)
+                EmptyView()
             } right: {
-                if claude.isAnyWaiting {
+                HStack(spacing: 6) {
                     if model.showsPet {
-                        PetView(mood: .attention, size: 17, gaze: model.petGaze, accessories: model.petAccessories)
+                        PetView(mood: claude.isAnyWaiting ? .attention : .working, size: 17, gaze: model.petGaze,
+                                accessories: model.petAccessories, extras: PetExtras(agents: model.petAgents, workers: model.claude.workingAgents))
                     } else {
-                        Circle().fill(IslandColor.yellow).frame(width: 8, height: 8)
+                        Circle().fill(claude.isAnyWaiting ? IslandColor.yellow : IslandColor.cyan).frame(width: 8, height: 8)
                     }
-                } else {
-                    HStack(spacing: 6) {
-                        Circle().fill(IslandColor.cyan).frame(width: 7, height: 7)
-                        if let start = session?.startedAt {
-                            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                                Text(formatElapsed(ctx.date.timeIntervalSince(start)))
-                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.9))
-                                    .lineLimit(1)
-                                    .fixedSize()
-                            }
+                    if !claude.isAnyWaiting, let start = claude.leadingSession?.startedAt {
+                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                            Text(formatElapsed(ctx.date.timeIntervalSince(start)))
+                                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.9))
+                                .lineLimit(1)
+                                .fixedSize()
                         }
                     }
                 }
@@ -236,7 +232,7 @@ struct AgentsTab: View {
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
 
             VStack(spacing: 12) {
-                InteractivePet(mood: claude.mood, size: 50) {
+                InteractivePet(mood: claude.mood, size: 50, workers: claude.workingAgents) {
                     model.setHovering(false)   // the island steps back so the pet can climb out of the notch
                     PetPanelController.shared.open()
                 }
@@ -282,6 +278,7 @@ struct AgentsTab: View {
 struct InteractivePet: View {
     let mood: PetMood
     var size: CGFloat = 56
+    var workers: [CodingAgent] = []
     let summon: () -> Void
     @State private var gaze: CGFloat?
     @State private var reaction: PetMood?
@@ -290,7 +287,7 @@ struct InteractivePet: View {
 
     var body: some View {
         GeometryReader { geo in
-            PetFace(mood: reaction ?? mood, size: size, gaze: gaze)
+            PetFace(mood: reaction ?? mood, size: size, gaze: gaze, workers: workers)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .contentShape(Rectangle())
                 .onContinuousHover { phase in

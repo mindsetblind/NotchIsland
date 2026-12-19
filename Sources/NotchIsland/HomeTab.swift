@@ -180,7 +180,7 @@ struct PetTile: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            InteractivePet(mood: mood, size: 50) {
+            InteractivePet(mood: mood, size: 50, workers: claude.workingAgents) {
                 model.setHovering(false)   // the island steps back so the pet can climb out of the notch
                 PetPanelController.shared.open()
             }

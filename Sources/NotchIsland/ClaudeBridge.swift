@@ -51,6 +51,10 @@ final class ClaudeMonitor: ObservableObject {
     private var sweeper: Timer?
 
     var isAnyWorking: Bool { sessions.contains { $0.status == .working } }
+    /// Who is busy right now, in a stable order: the eyes pet turns into their marks.
+    var workingAgents: [CodingAgent] {
+        CodingAgent.allCases.filter { agent in sessions.contains { $0.agent == agent && $0.status == .working } }
+    }
     var isAnyWaiting: Bool { !permissions.isEmpty || sessions.contains { $0.status == .waiting } }
 
     /// The one the collapsed island shows: whoever waits for you first, then the latest worker.
@@ -71,7 +75,7 @@ final class ClaudeMonitor: ObservableObject {
     func dismissPermissionsForSnapshots() { permissions = [] }
     func clearForSnapshots() { sessions = []; permissions = [] }
 
-    func fillForSnapshots() {
+    func fillForSnapshots(waiting: Bool = true, agent: CodingAgent = .claude) {
         sessions = [
             ClaudeSession(id: "a", cwd: "/Users/me/myMacUtilities/NotchIsland", status: .working,
                           activity: "Правит Views.swift  +12 −3", updatedAt: Date().addingTimeInterval(-20)),
@@ -80,6 +84,9 @@ final class ClaudeMonitor: ObservableObject {
             ClaudeSession(id: "c", cwd: "/Users/me/Projects/Notes", status: .done,
                           activity: "Готово", updatedAt: Date().addingTimeInterval(-600)),
         ]
+        sessions[0].startedAt = Date().addingTimeInterval(-754)
+        sessions[0].agent = agent
+        if !waiting { sessions.remove(at: 1) }
         permissions = [PermissionAsk(sessionID: "a", project: "NotchIsland", toolName: "Bash", title: "Запустить команду",
                                      detail: "swift build -c release && ./build.sh --install",
                                      suggestions: [["type": "addRules"]], connection: -1)]
