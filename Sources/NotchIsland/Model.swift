@@ -1261,9 +1261,9 @@ final class IslandModel: ObservableObject {
         skipTask = Task { @MainActor in
             var steps = 0
             while let targetID = skipTargetID, steps < 100 {
+                let now = await media.currentSpotifyTrack()
                 guard let list = playlist,
                       let target = list.tracks.firstIndex(where: { $0.id == targetID }),
-                      case let now = media.currentSpotifyTrack(),
                       let current = Self.index(of: now.uri, name: now.name, in: list.tracks),
                       current != target else { break }
                 let forward = target > current
@@ -1274,11 +1274,11 @@ final class IslandModel: ObservableObject {
                 // Wait until Spotify has actually switched (up to ~0.6 s) before deciding the next step.
                 for _ in 0..<12 {
                     try? await Task.sleep(for: .milliseconds(50))
-                    if media.currentSpotifyTrack().uri != now.uri { break }
+                    if await media.currentSpotifyTrack().uri != now.uri { break }
                 }
             }
             if steps == 0 {
-                let now = media.currentSpotifyTrack()
+                let now = await media.currentSpotifyTrack()
                 debugLog("queue skip: current \(now.uri ?? "-") «\(now.name ?? "")» not found in list")
             }
             debugLog("queue skip done after \(steps) step(s)")

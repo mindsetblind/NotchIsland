@@ -210,9 +210,17 @@ final class MediaService: @unchecked Sendable {
     }
 
     /// Fast, direct read of Spotify's current track (used while skipping through the queue).
-    func currentSpotifyTrack() -> (uri: String?, name: String?) {
-        let d = run("tell application \"Spotify\" to {id of current track, name of current track}")
-        return (d?.atIndex(1)?.stringValue, d?.atIndex(2)?.stringValue)
+    func currentSpotifyTrack() async -> (uri: String?, name: String?) {
+        await withCheckedContinuation { done in
+            queue.async {
+                let d = self.run("""
+                with timeout of 3 seconds
+                tell application "Spotify" to {id of current track, name of current track}
+                end timeout
+                """)
+                done.resume(returning: (d?.atIndex(1)?.stringValue, d?.atIndex(2)?.stringValue))
+            }
+        }
     }
 
     // MARK: Apple Music playlist
