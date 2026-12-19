@@ -116,8 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var petHold: DispatchWorkItem?
     private var petTalking = false
     private var petKeyDown = false
-    /// Space = play/pause, but only while the island is open on the Music tab.
+    /// Space = play/pause, but only while the pointer is on the open island's Home tab.
     private var spaceKey: HotKey?
+    private var pointerOnIsland = false { didSet { if pointerOnIsland != oldValue { updateSpaceKey() } } }
     private var stateObserver: Any?
     private var enteredAt: Date?
     private var leftAt: Date?
@@ -360,7 +361,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Registered only while it's needed, so everywhere else Space keeps working as usual.
     private func updateSpaceKey() {
-        let wanted = model.isExpanded && model.selectedTab == .music && model.nowPlaying != nil
+        // A hot key is system-wide: opened from the keyboard, the island must leave Space to whoever is typing.
+        let wanted = pointerOnIsland && !model.pinnedOpen && model.isExpanded && model.selectedTab == .music && model.nowPlaying != nil
         guard wanted != (spaceKey != nil) else { return }
         spaceKey = wanted
             ? HotKey(keyCode: kVK_Space, modifiers: 0) { [weak self] in MainActor.assumeIsolated { self?.model.perform(.playPause) } }
@@ -405,11 +407,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Generous zone around the notch so the drop target opens before you hit it exactly.
             let near = mouse.y > screen.frame.maxY - 170 && abs(mouse.x - screen.frame.midX) < 320
             model.setDropNear(near)
+            pointerOnIsland = false
             panel.ignoresMouseEvents = !near
             return
         }
         let inside = islandRect(padding: model.isExpanded ? 4 : 8).contains(mouse)
         panel.ignoresMouseEvents = !inside
+        pointerOnIsland = inside
 
         let now = Date()
         let opensOnHover = AppSettings.shared.openMode == .hover
