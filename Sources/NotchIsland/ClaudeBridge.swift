@@ -75,7 +75,7 @@ final class ClaudeMonitor: ObservableObject {
     func dismissPermissionsForSnapshots() { permissions = [] }
     func clearForSnapshots() { sessions = []; permissions = [] }
 
-    func fillForSnapshots(waiting: Bool = true, agent: CodingAgent = .claude) {
+    func fillForSnapshots(waiting: Bool = true, agent: CodingAgent = .claude, both: Bool = false) {
         sessions = [
             ClaudeSession(id: "a", cwd: "/Users/me/myMacUtilities/NotchIsland", status: .working,
                           activity: "Правит Views.swift  +12 −3", updatedAt: Date().addingTimeInterval(-20)),
@@ -87,6 +87,10 @@ final class ClaudeMonitor: ObservableObject {
         sessions[0].startedAt = Date().addingTimeInterval(-754)
         sessions[0].agent = agent
         if !waiting { sessions.remove(at: 1) }
+        if both {
+            sessions.append(ClaudeSession(id: "d", cwd: "/Users/me/Projects/Notes", status: .working, activity: "", updatedAt: Date()))
+            sessions[sessions.count - 1].agent = .codex
+        }
         permissions = [PermissionAsk(sessionID: "a", project: "NotchIsland", toolName: "Bash", title: "Запустить команду",
                                      detail: "swift build -c release && ./build.sh --install",
                                      suggestions: [["type": "addRules"]], connection: -1)]

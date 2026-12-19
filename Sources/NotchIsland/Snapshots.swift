@@ -524,6 +524,12 @@ enum TabsCapture {
         model.claude.fillForSnapshots(waiting: false, agent: .codex)
         model.claude.dismissPermissionsForSnapshots()
         shot("small-codex")
+        // Both at work: they take turns.
+        model.claude.fillForSnapshots(waiting: false, both: true)
+        model.claude.dismissPermissionsForSnapshots()
+        shot("small-both-1")
+        pump(2.7)
+        shot("small-both-2")
         model.post(.device, "x", .device(DeviceEvent(name: "AirPods Pro", symbol: "airpodspro", connected: true, battery: 85, detail: nil)), duration: 3)
         shot("small-device")
         pump(2.5)
