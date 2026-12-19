@@ -679,11 +679,14 @@ struct ShelfItem: View {
     @State private var hover: Bool
     @State private var busy = false
     @State private var problem: String?
+    /// The tools gave way to the formats.
+    @State private var choosing: Bool
 
-    init(model: IslandModel, url: URL, hover: Bool = false) {
+    init(model: IslandModel, url: URL, hover: Bool = false, choosing: Bool = false) {
         self.model = model
         self.url = url
         _hover = State(initialValue: hover)
+        _choosing = State(initialValue: choosing)
     }
 
     var body: some View {
@@ -701,7 +704,7 @@ struct ShelfItem: View {
         .islandCard()
         .contentShape(Rectangle())
         .scaleEffect(hover && !IslandModel.reduceMotion ? 1.01 : 1)
-        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h; if !h { problem = nil } } }
+        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h; if !h { problem = nil; choosing = false } } }
         .onTapGesture(count: 2) { NSWorkspace.shared.open(url) }
         .onDrag {
             model.beginDragOut()
@@ -711,6 +714,9 @@ struct ShelfItem: View {
             Button("Открыть") { NSWorkspace.shared.open(url) }
             Button("Показать в Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             Divider()
+            if !formats.isEmpty {
+                Menu("Конвертировать в") { ForEach(formats, id: \.self) { f in Button(f.title) { convert(f) } } }
+            }
             ForEach(ShelfTool.available(for: url), id: \.self) { tool in Button(tool.title) { run(tool) } }
             Button("Отправить по AirDrop") { model.airDrop(urls: [url]) }
             Divider()
@@ -728,9 +734,18 @@ struct ShelfItem: View {
                 Text(problem).font(.system(size: 11.5)).foregroundStyle(IslandColor.yellow).multilineTextAlignment(.center).padding(6)
             } else {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible())], spacing: 6) {
-                    ForEach(ShelfTool.available(for: url), id: \.self) { tool in button(tool.title) { run(tool) } }
-                    button("AirDrop") { model.airDrop(urls: [url]) }
-                    button("Убрать") { model.removeFromShelf(url) }
+                    if choosing {
+                        ForEach(formats, id: \.self) { f in button(f.title) { convert(f) } }
+                        button("Назад") { withAnimation(.easeOut(duration: 0.15)) { choosing = false } }
+                    } else {
+                        if !formats.isEmpty {
+                            button("Формат…") { withAnimation(.easeOut(duration: 0.15)) { choosing = true } }
+                                .accessibilityLabel("Конвертировать в другой формат")
+                        }
+                        ForEach(ShelfTool.available(for: url), id: \.self) { tool in button(tool.title) { run(tool) } }
+                        button("AirDrop") { model.airDrop(urls: [url]) }
+                        button("Убрать") { model.removeFromShelf(url) }
+                    }
                 }
                 .padding(6)
             }
@@ -746,11 +761,24 @@ struct ShelfItem: View {
         .buttonStyle(SoftButtonStyle(corner: 8))
     }
 
-    private func run(_ tool: ShelfTool) {
+    private var formats: [ConvertFormat] { ConvertFormat.available(extension: url.pathExtension) }
+
+    private func run(_ tool: ShelfTool) { work { try await tool.run(url) } }
+
+    private func convert(_ format: ConvertFormat) {
+        Usage.track(.shelfConverted)
+        work { try await ShelfConverter.convert(url, to: format) }
+    }
+
+    /// Spins until the new file is ready and puts it on the shelf.
+    private func work(_ job: @escaping () async throws -> URL) {
+        guard !busy else { return }
         busy = true
+        choosing = false
         Task { @MainActor in
             defer { busy = false }
-            do { model.addToShelf(urls: [try await tool.run(url)]) } catch {
+            do { model.addToShelf(urls: [try await job()]) } catch {
+                debugLog("shelf: \(url.pathExtension) failed: \(error)")
                 problem = (error as? ShelfTool.Failure)?.errorDescription ?? "Не получилось"
             }
         }

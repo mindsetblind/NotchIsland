@@ -10,7 +10,7 @@ enum UsageEvent: String, CaseIterable {
     // Music
     case musicControl, playlistOpened, trackChosen
     // Files
-    case shelfAdded, airDrop, portalReceived
+    case shelfAdded, shelfConverted, airDrop, portalReceived
     // Tools
     case colorPicked, cleaningStarted, homeOpened, lampToggled, speakerConnected
     // Clipboard
@@ -31,7 +31,7 @@ enum UsageEvent: String, CaseIterable {
         case .islandOpenedClick, .islandOpenedHover, .islandOpenedHotKey, .tabMusic, .tabShelf,
              .tabClipboard, .tabAgents, .tabTools: return .island
         case .musicControl, .playlistOpened, .trackChosen: return .music
-        case .shelfAdded, .airDrop, .portalReceived: return .files
+        case .shelfAdded, .shelfConverted, .airDrop, .portalReceived: return .files
         case .colorPicked, .cleaningStarted, .homeOpened, .lampToggled, .speakerConnected: return .tools
         case .clipboardCopied, .clipboardSearchOpened: return .clipboard
         case .petPanelOpened, .petVoice, .petQuick, .petModel, .petPlanRun, .petUndo, .petMusic, .petTag,
@@ -55,6 +55,7 @@ enum UsageEvent: String, CaseIterable {
         case .playlistOpened: return "Открыл плейлист"
         case .trackChosen: return "Выбрал трек в плейлисте"
         case .shelfAdded: return "Положил файл на полку"
+        case .shelfConverted: return "Конвертировал файл"
         case .airDrop: return "AirDrop через остров"
         case .portalReceived: return "Принял файл через Portal"
         case .colorPicked: return "Пипетка"

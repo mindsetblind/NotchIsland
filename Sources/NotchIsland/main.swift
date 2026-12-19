@@ -459,6 +459,7 @@ MainActor.assumeIsolated {
     SearchCapture.runIfRequested()
     PortalCapture.runIfRequested()
     TabsCapture.runIfRequested()
+    ConvertCheck.runIfRequested()
     GazeBenchmark.runIfRequested()
     GlowBenchmark.runIfRequested()
     StatesBenchmark.runIfRequested()

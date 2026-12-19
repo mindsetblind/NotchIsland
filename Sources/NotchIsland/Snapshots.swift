@@ -574,7 +574,10 @@ enum TabsCapture {
             let players = HStack(alignment: .top, spacing: 20) {
                 FloatingPlayerView(model: model, size: .mini).frame(width: 340, height: 68)
                 FloatingPlayerView(model: model, size: .cover).frame(width: 320, height: 320)
-                ShelfItem(model: model, url: picture, hover: true).frame(width: 180, height: IslandModel.cardHeight).environment(\.colorScheme, .dark)
+                VStack {
+                    ShelfItem(model: model, url: picture, hover: true).frame(width: 138, height: IslandModel.cardHeight).environment(\.colorScheme, .dark)
+                    ShelfItem(model: model, url: picture, hover: true, choosing: true).frame(width: 138, height: IslandModel.cardHeight).environment(\.colorScheme, .dark)
+                }
             }
             window.contentView = NSHostingView(rootView: IslandView(model: model).frame(width: 0, height: 0).hidden()
                 .overlay(alignment: .topLeading) { players.fixedSize() }
@@ -584,6 +587,32 @@ enum TabsCapture {
         }
         UserDefaults.standard.set(savedTab, forKey: "selectedTab")
         exit(0)
+    }
+}
+
+/// Debug aid: `NotchIsland --convert-all <dir>` turns every file there into every format it offers and quits.
+@MainActor
+enum ConvertCheck {
+    static func runIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--convert-all"), i + 1 < args.count else { return }
+        let dir = URL(fileURLWithPath: args[i + 1])
+        _ = NSApplication.shared
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        var log = ""
+        Task {
+            for file in files.sorted(by: { $0.path < $1.path }) {
+                for format in ConvertFormat.available(extension: file.pathExtension) {
+                    let start = Date()
+                    var line = "\(file.lastPathComponent) → \(format.rawValue): "
+                    do { line += try await ShelfConverter.convert(file, to: format).lastPathComponent } catch { line += "ERROR \(error)" }
+                    log += line + String(format: "  %.1f s\n", Date().timeIntervalSince(start))
+                }
+            }
+            try? log.write(to: dir.appendingPathComponent("log.out"), atomically: true, encoding: .utf8)
+            exit(0)
+        }
+        RunLoop.main.run()
     }
 }
 
