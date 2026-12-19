@@ -419,7 +419,7 @@ struct PetPanelView: View {
             }
         case .failed(let message):
             Label { Text(message).fixedSize(horizontal: false, vertical: true) } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(IslandColor.yellow)
             }
             .font(.system(size: 12))
         case .notLoggedIn:
@@ -489,7 +489,7 @@ struct PetPanelView: View {
             Text(text).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
             if let issue {
-                Text(issue.message).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(1)
+                Text(issue.message).font(.system(size: 11)).foregroundStyle(IslandColor.yellow).lineLimit(1)
             }
         }
         .frame(height: 25)

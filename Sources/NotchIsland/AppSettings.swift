@@ -107,6 +107,15 @@ final class AppSettings: ObservableObject {
     /// The fallback way in without the iOS app: `POST /upload` from iOS Shortcuts.
     @Published var portalHTTPEnabled: Bool { didSet { save(portalHTTPEnabled, "portalHTTPEnabled") } }
     @Published var portalHTTPPort: Int { didSet { save(portalHTTPPort, "portalHTTPPort") } }
+    // The collapsed island while music plays.
+    @Published var coverGlow: Bool { didSet { save(coverGlow, "coverGlow") } }
+    @Published var coverGlowBright: Bool { didSet { save(coverGlowBright, "coverGlowBright") } }
+    /// On battery the colour stays but doesn't move.
+    @Published var coverGlowSavesBattery: Bool { didSet { save(coverGlowSavesBattery, "coverGlowSavesBattery") } }
+    /// The line being sung (asks lrclib.net, so off until turned on).
+    @Published var showLyrics: Bool { didSet { save(showLyrics, "showLyrics") } }
+    /// "Лимит почти кончился" at 90 %.
+    @Published var agentLimitAlert: Bool { didSet { save(agentLimitAlert, "agentLimitAlert") } }
     /// Picture shown instead of a cover that hasn't loaded (user's choice, else the bundled one).
     @Published private(set) var placeholderPicture: NSImage?
 
@@ -137,9 +146,14 @@ final class AppSettings: ObservableObject {
         petSuggestions = bool("petSuggestions", true)
         petVoice = bool("petVoice", true)
         freeMenuBar = bool("freeMenuBar", true)
-        petStyle = d.string(forKey: "petStyle") ?? "icosa"
+        petStyle = d.string(forKey: "petStyle") ?? "eyes"
         catSkin = d.string(forKey: "catSkin") ?? "soft"   // smoky glass, closest to the notch
         petAccessories = bool("petAccessories", true)
+        coverGlow = bool("coverGlow", true)
+        coverGlowBright = bool("coverGlowBright", false)
+        coverGlowSavesBattery = bool("coverGlowSavesBattery", true)
+        showLyrics = bool("showLyrics", false)
+        agentLimitAlert = bool("agentLimitAlert", true)
         deskWidget = bool("deskWidget", false)
         usageStats = bool("usageStats", true)
         clipboardEnabled = bool("clipboardEnabled", false)

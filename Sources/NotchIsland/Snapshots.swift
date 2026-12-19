@@ -91,6 +91,7 @@ enum Snapshots {
         save("desk-widget", DeskWidgetController.size, DeskWidgetView(model: model, state: DeskWidgetState()))
 
         model.claude.fillForSnapshots()
+        AgentHistoryStore.shared.fillForSnapshots()
         Snapshots.fillDeveloperSample(model.developer.tracker)
         let now = Date()
         model.clipboard.store.showSample([
@@ -354,7 +355,7 @@ enum CheckCapture {
         window.orderFrontRegardless()
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         let mark: AnyView = args.contains("--attention")
-            ? AnyView(AnimatedAttention(size: 64)) : AnyView(AnimatedCheckmark(size: 64))
+            ? AnyView(EyesView(mood: .attention).frame(width: 64, height: 64)) : AnyView(AnimatedCheckmark(size: 64))
         let host = NSHostingView(rootView: mark.frame(width: 90, height: 90).background(Color.black))
         host.frame = NSRect(origin: .zero, size: size)
         window.contentView = host
@@ -468,35 +469,91 @@ enum TabsCapture {
 
         let model = IslandModel()
         model.notchSize = CGSize(width: 185, height: 32)
-        model.claude.fillForSnapshots()
-        Snapshots.fillDeveloperSample(model.developer.tracker)
-        let size = model.size(for: .expanded)
+        let cover = args.firstIndex(of: "--cover").flatMap { $0 + 1 < args.count ? NSImage(contentsOfFile: args[$0 + 1]) : nil }
+        let np = NowPlaying(source: .spotify, title: "Название трека", artist: "Исполнитель", album: "Альбом", duration: 215, position: 84,
+                            isPlaying: true, volume: 60, fetchedAt: Date())
+        let now = Date()
+        model.clipboard.store.showSample([
+            ClipItem(text: "https://github.com/apple/swift/pulls", kind: .link, copiedAt: now.addingTimeInterval(-40)),
+            ClipItem(text: "swift build -c release && ./build.sh --install", kind: .text, copiedAt: now.addingTimeInterval(-300), pinned: true),
+            ClipItem(text: "Очень длинный абзац текста, скопированный из заметок, чтобы проверить перенос строк и обрезку в карточке истории буфера обмена.", kind: .text, copiedAt: now.addingTimeInterval(-3600)),
+            ClipItem(text: "#3A7BD5", kind: .text, copiedAt: now.addingTimeInterval(-7200)),
+        ])
+
+        let size = CGSize(width: 900, height: 340)
         let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: size.width, height: size.height),
                               styleMask: .borderless, backing: .buffered, defer: false)
-        let host = NSHostingView(rootView: ExpandedView(model: model)
-            .frame(width: size.width, height: size.height, alignment: .top)
-            .background(Color.black).foregroundStyle(.white).environment(\.colorScheme, .dark))
+        var host: NSView = NSHostingView(rootView: IslandView(model: model).frame(width: size.width, height: size.height, alignment: .top)
+            .background(Color(white: 0.5)))
         host.frame = NSRect(origin: .zero, size: size)
         window.contentView = host
         window.orderFrontRegardless()
         func pump(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
-
-        for tab in IslandTab.allCases {
-            model.selectTab(tab)
-            pump(0.8)
-            guard let layer = host.layer else { continue }
+        func shot(_ name: String) {
+            pump(1.2)
+            guard let layer = host.layer else { return }
             let scale: CGFloat = 2
             guard let ctx = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
                                       bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
             ctx.scaleBy(x: scale, y: scale)
             if host.isFlipped { ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1) }
-            layer.render(in: ctx)
+            (layer.presentation() ?? layer).render(in: ctx)
             if let image = ctx.makeImage(),
                let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
-                try? png.write(to: dir.appendingPathComponent("tab-\(tab.rawValue).png"))
+                try? png.write(to: dir.appendingPathComponent(name + ".png"))
             }
         }
+
+        // Collapsed.
+        model.fillMusicForSnapshots(np, cover: cover, liked: true)
+        shot("small-music")
+        model.setHoverHint(true)
+        shot("small-music-hover")
+        model.setHoverHint(false)
+        model.claude.fillForSnapshots()
+        model.claude.dismissPermissionsForSnapshots()
+        shot("small-music-agent")
+        model.fillMusicForSnapshots(nil, cover: nil)
+        shot("small-agent")
+        model.post(.device, "x", .device(DeviceEvent(name: "AirPods Pro", symbol: "airpodspro", connected: true, battery: 85, detail: nil)), duration: 3)
+        shot("small-device")
+        pump(2.5)
+
+        // Open.
+        model.setHovering(true)
+        AgentHistoryStore.shared.fillForSnapshots()
+        model.selectTab(.music)
+        shot("home-agents")
+        model.claude.clearForSnapshots()
+        shot("home-quiet")
+        model.fillMusicForSnapshots(np, cover: cover, liked: true)
+        shot("home-music")
+        Snapshots.fillDeveloperSample(model.developer.tracker)
+        for tab in IslandTab.allCases where tab != .music {
+            model.selectTab(tab)
+            AgentHistoryStore.shared.fillForSnapshots()
+            shot("tab-\(tab.rawValue)")
+        }
+        // The shelf with files (the first one as if under the pointer), then both sizes of the floating player.
+        if let i = args.firstIndex(of: "--cover"), i + 1 < args.count {
+            let picture = URL(fileURLWithPath: args[i + 1])
+            model.fillForSnapshots(shelf: [picture, URL(fileURLWithPath: "/usr/share/dict/README"), URL(fileURLWithPath: "/System/Applications/Notes.app")],
+                                   apps: model.apps, colors: model.colorHistory)
+            model.selectTab(.shelf)
+            shot("shelf-files")
+            let players = HStack(alignment: .top, spacing: 20) {
+                FloatingPlayerView(model: model, size: .mini).frame(width: 340, height: 68)
+                FloatingPlayerView(model: model, size: .cover).frame(width: 320, height: 320)
+                ShelfItem(model: model, url: picture, hover: true).frame(width: 180, height: IslandModel.cardHeight).environment(\.colorScheme, .dark)
+            }
+            window.contentView = NSHostingView(rootView: IslandView(model: model).frame(width: 0, height: 0).hidden()
+                .overlay(alignment: .topLeading) { players.fixedSize() }
+                .frame(width: size.width, height: size.height, alignment: .topLeading).background(Color(white: 0.5)))
+            host = window.contentView!
+            shot("floating")
+        }
+        UserDefaults.standard.set(savedTab, forKey: "selectedTab")
         exit(0)
     }
 }
@@ -512,7 +569,7 @@ enum GazeBenchmark {
         NSApp.setActivationPolicy(.accessory)
         let model = IslandModel()
         model.notchSize = CGSize(width: 185, height: 32)
-        let size = NSSize(width: 760, height: 200)
+        let size = NSSize(width: 900, height: 200)
         let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: size.width, height: size.height),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: IslandView(model: model))
@@ -547,7 +604,7 @@ enum StatesBenchmark {
         NSApp.setActivationPolicy(.accessory)
         let model = IslandModel()
         model.notchSize = CGSize(width: 185, height: 32)
-        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 760, height: 200),
+        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 900, height: 200),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: IslandView(model: model))
         window.orderFrontRegardless()
@@ -565,7 +622,7 @@ enum StatesBenchmark {
         }
         pump(1.5)
         if CommandLine.arguments.contains("--churn") {
-            window.setContentSize(NSSize(width: 760, height: 640))
+            window.setContentSize(NSSize(width: 900, height: 640))
             model.refreshMediaNow()
             pump(1)
             print("churning, pid \(getpid())")
@@ -587,7 +644,7 @@ enum StatesBenchmark {
             exit(0)
         }
         if CommandLine.arguments.contains("--real") {
-            window.setContentSize(NSSize(width: 760, height: 640))
+            window.setContentSize(NSSize(width: 900, height: 640))
             model.refreshMediaNow()
             pump(1)
             measure("music playing (compact)") {}
@@ -750,5 +807,27 @@ enum PetAskBench {
             exit(0)
         }
         RunLoop.main.run()
+    }
+}
+
+/// Debug aid: `NotchIsland --bench-glow [--still]` shows the collapsed island with a playing track for 40 s,
+/// so the cost of the drifting colour can be read from `top` (this process and WindowServer).
+@MainActor
+enum GlowBenchmark {
+    static func runIfRequested() {
+        let args = CommandLine.arguments
+        guard args.contains("--bench-glow") else { return }
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        let model = IslandModel()
+        model.notchSize = CGSize(width: 185, height: 32)
+        model.fillMusicForSnapshots(NowPlaying(source: .spotify, title: "A", artist: "B", album: "C", duration: 600, position: 1, isPlaying: true,
+                                               fetchedAt: Date()), cover: nil)
+        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 320, height: 60), styleMask: .borderless, backing: .buffered, defer: false)
+        let glow = CoverGlowView(palette: .silver, moving: !args.contains("--still"), opacity: 0.6, notch: model.notchSize)
+        window.contentView = NSHostingView(rootView: glow.frame(width: 289, height: 32).background(.black))
+        window.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(40))
+        exit(0)
     }
 }

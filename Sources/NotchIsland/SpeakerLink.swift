@@ -174,7 +174,7 @@ final class SpeakerLink: ObservableObject {
         case .idle: break
         case .working(let text): onNotice?(Notice(symbol: "hifispeaker.fill", title: "Станция", detail: text, spinning: true))
         case .connected: onNotice?(Notice(symbol: "hifispeaker.fill", tint: .green, title: "Звук → Станция"))
-        case .failed(let text): onNotice?(Notice(symbol: "hifispeaker.fill", tint: .orange, title: "Станция", detail: text))
+        case .failed(let text): onNotice?(Notice(symbol: "hifispeaker.fill", tint: .yellow, title: "Станция", detail: text))
         }
     }
 

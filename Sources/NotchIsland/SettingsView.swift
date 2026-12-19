@@ -78,7 +78,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general:   .gray
         case .peeks:     .red
-        case .pet:       .orange
+        case .pet:       .cyan
         case .music:     .pink
         case .clipboard: .blue
         case .tools:     .brown
@@ -399,7 +399,33 @@ private struct MusicSettings: View {
             } header: {
                 Text("Spotify")
             } footer: {
-                Text("Нужен для списка треков плейлиста. Redirect URI в настройках приложения Spotify: \(SpotifyWeb.redirectURI)")
+                Text("Нужен для списка треков плейлиста и кнопки «Нравится». Redirect URI в настройках приложения Spotify: \(SpotifyWeb.redirectURI)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Цвет обложки вокруг выреза", isOn: $settings.coverGlow)
+                if settings.coverGlow {
+                    Picker("Яркость", selection: $settings.coverGlowBright) {
+                        Text("Мягкая").tag(false)
+                        Text("Яркая").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Беречь батарею: без зарядки цвет не движется", isOn: $settings.coverGlowSavesBattery)
+                }
+            } header: {
+                Text("Свёрнутый остров")
+            } footer: {
+                Text("На паузе, на заблокированном экране и в режиме энергосбережения цвет всегда неподвижен.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Показывать строку песни", isOn: $settings.showLyrics)
+            } header: {
+                Text("Текст песни")
+            } footer: {
+                Text("Слова берутся с lrclib.net: туда уходят название, исполнитель, альбом и длительность трека. Есть не для всех песен.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -442,6 +468,7 @@ private struct ClaudeSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
+                Toggle("Предупреждать, когда занято 90% лимита", isOn: $settings.agentLimitAlert)
                 Toggle("Звуки агентов", isOn: $settings.claudeSounds)
                 SoundPicker(title: "Сессия закончила работу", selection: $settings.agentDoneSound)
                     .disabled(!settings.claudeSounds)
@@ -697,11 +724,13 @@ private struct PetSettings: View {
                 if settings.petStyle == PetStyle.cat.rawValue {
                     CatSkinPicker(selection: $settings.catSkin)
                 }
-                Toggle(settings.petStyle == PetStyle.cat.rawValue ? "Аксессуары по ситуации" : "Сезонные эффекты и скан при сборках",
-                       isOn: $settings.petAccessories)
-                    .help(settings.petStyle == PetStyle.cat.rawValue
-                          ? "Очки во время сборок и работы Claude, колпак во сне, шапки по сезону"
-                          : "Сканирующая волна во время сборок и работы Claude; снег зимой, искры на Хэллоуин и Новый год")
+                if settings.petStyle != PetStyle.eyes.rawValue {
+                    Toggle(settings.petStyle == PetStyle.cat.rawValue ? "Аксессуары по ситуации" : "Сезонные эффекты и скан при сборках",
+                           isOn: $settings.petAccessories)
+                        .help(settings.petStyle == PetStyle.cat.rawValue
+                              ? "Очки во время сборок и работы Claude, колпак во сне, шапки по сезону"
+                              : "Сканирующая волна во время сборок и работы Claude; снег зимой, искры на Хэллоуин и Новый год")
+                }
                 Toggle("Всегда виден справа от выреза", isOn: $settings.petAlwaysVisible)
                 Toggle("Засыпает ночью (с 1 до 6)", isOn: $settings.petSleepsAtNight)
                     .disabled(!settings.petAlwaysVisible)

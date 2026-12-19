@@ -125,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var screen: NSScreen?
     private var screenInfo: ScreenInfo?
 
-    private let canvasSize = CGSize(width: 760, height: 640)
+    private let canvasSize = CGSize(width: 900, height: 660)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         panel = IslandPanel(contentRect: NSRect(origin: .zero, size: canvasSize))
@@ -455,6 +455,7 @@ MainActor.assumeIsolated {
     PortalCapture.runIfRequested()
     TabsCapture.runIfRequested()
     GazeBenchmark.runIfRequested()
+    GlowBenchmark.runIfRequested()
     StatesBenchmark.runIfRequested()
 }
 

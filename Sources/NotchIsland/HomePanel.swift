@@ -108,7 +108,7 @@ struct HomeView: View {
             if let error = home.error {
                 Text(error)
                     .font(.system(size: 11))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(IslandColor.yellow)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
@@ -346,7 +346,7 @@ private struct LampDot: View {
                 .overlay(Circle().strokeBorder(.white.opacity(selected ? 0.9 : 0.3), lineWidth: selected ? 2 : 1))
                 .frame(width: 16, height: 16)
             if unreachable {
-                Image(systemName: "exclamationmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(.orange)
+                Image(systemName: "exclamationmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(IslandColor.yellow)
             }
         }
         .frame(width: 36, height: 36)

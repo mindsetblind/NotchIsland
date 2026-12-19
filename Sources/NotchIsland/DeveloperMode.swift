@@ -97,7 +97,7 @@ final class DeveloperMonitor: ObservableObject {
             if t.state == .success { model.react(.happy, for: 2.5, after: 3.5) }
             if t.state == .failure { model.react(.failed, for: 3, after: 5) }
         case .takingLong(let t):
-            model.post(.developer, t.id, .notice(Notice(symbol: "hourglass", tint: .orange, title: t.title,
+            model.post(.developer, t.id, .notice(Notice(symbol: "hourglass", tint: .yellow, title: t.title,
                                                        detail: "уже " + formatElapsed(t.duration(at: Date())), tab: .agents)),
                        duration: 4)
         default:

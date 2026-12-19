@@ -45,39 +45,3 @@ private struct CatLayerView: NSViewRepresentable {
         view.update(mood: mood, gaze: gaze ?? 0, accessories: accessories)
     }
 }
-
-/// "Thinking" dots for the collapsed island, also on Core Animation.
-struct ThinkingDotsCA: View {
-    var body: some View {
-        if Snapshots.active {
-            ThinkingDots()
-        } else {
-            ThinkingDotsLayer().frame(width: 18, height: 6)
-        }
-    }
-}
-
-private struct ThinkingDotsLayer: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        view.wantsLayer = true
-        for i in 0..<3 {
-            let dot = CALayer()
-            dot.backgroundColor = NSColor.white.cgColor
-            dot.frame = CGRect(x: CGFloat(i) * 7, y: 1, width: 4, height: 4)
-            dot.cornerRadius = 2
-            dot.opacity = 0.3
-            let pulse = CAKeyframeAnimation(keyPath: "opacity")
-            pulse.values = [0.3, 1, 0.3, 0.3]
-            pulse.keyTimes = [0, 0.17, 0.33, 1]
-            pulse.duration = 0.96
-            pulse.repeatCount = .infinity
-            pulse.timeOffset = Double(2 - i) * 0.32   // each dot lights up in turn
-            dot.add(pulse, forKey: "pulse")
-            view.layer?.addSublayer(dot)
-        }
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {}
-}

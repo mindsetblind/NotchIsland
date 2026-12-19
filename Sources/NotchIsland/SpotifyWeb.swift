@@ -52,6 +52,8 @@ final class SpotifyWeb {
     static let port: UInt16 = 8973
     static let redirectURI = "http://127.0.0.1:\(port)/callback"
     static let scopes = "user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read"
+    /// Only the like button needs it: an older login keeps working, the first like asks to log in again.
+    static let likeScope = "user-library-modify"
     private static let grantedScopesKey = "spotifyGrantedScopes"
 
     /// True when the saved login predates a scope we now need (e.g. playback control) → user must log in again.
@@ -59,6 +61,9 @@ final class SpotifyWeb {
         guard isLoggedIn else { return false }
         let granted = Set((UserDefaults.standard.string(forKey: Self.grantedScopesKey) ?? "").split(separator: " ").map(String.init))
         return !Set(Self.scopes.split(separator: " ").map(String.init)).isSubset(of: granted)
+    }
+    var canLike: Bool {
+        isLoggedIn && (UserDefaults.standard.string(forKey: Self.grantedScopesKey) ?? "").split(separator: " ").contains(Substring(Self.likeScope))
     }
     private static let clientIDKey = "spotifyClientID"
     private static let api = "https://api.spotify.com/v1"
@@ -130,7 +135,7 @@ final class SpotifyWeb {
             .init(name: "code_challenge_method", value: "S256"),
             .init(name: "code_challenge", value: challenge),
             .init(name: "state", value: state),
-            .init(name: "scope", value: Self.scopes),
+            .init(name: "scope", value: Self.scopes + " " + Self.likeScope),
         ]
         guard let url = c.url else { return completion(SpotifyError.badResponse) }
         NSWorkspace.shared.open(url)
@@ -363,6 +368,21 @@ final class SpotifyWeb {
         let item = (p["item"] as? [String: Any])?["uri"] ?? "?"
         let ctx = (p["context"] as? [String: Any])?["uri"] ?? "-"
         return "playing=\(p["is_playing"] ?? "?") device=\(device) item=\(item) context=\(ctx)"
+    }
+
+    // MARK: Likes
+
+    func isLiked(_ uri: String) async throws -> Bool? {
+        guard let url = URL(string: Self.api + "/me/library/contains?uris=" + uri) else { return nil }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(try await validToken())", forHTTPHeaderField: "Authorization")
+        let (data, status) = try await perform(req)
+        guard status == 200 else { throw SpotifyError.http(status) }
+        return (try JSONSerialization.jsonObject(with: data) as? [Bool])?.first
+    }
+
+    func setLiked(_ uri: String, _ on: Bool) async throws {
+        try await send(on ? "PUT" : "DELETE", "/me/library?uris=" + uri, body: [:])
     }
 
     private func send(_ method: String, _ path: String, body: [String: Any], retry: Bool = true) async throws {

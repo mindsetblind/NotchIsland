@@ -63,7 +63,7 @@ struct PetExtras {
     var motif: IcosaMotif = .none
 }
 
-/// The pet in the chosen look (Settings → Пет): the icosahedron or the cat.
+/// The pet in the chosen look (Settings → Пет): the eyes, the icosahedron or the cat.
 struct PetAvatar: View {
     @ObservedObject private var settings = AppSettings.shared
     let mood: PetMood
@@ -75,6 +75,8 @@ struct PetAvatar: View {
     var body: some View {
         if settings.petStyle == PetStyle.cat.rawValue {
             CatView(mood: mood.catFallback, pointsPerCSSPixel: catK, gaze: gaze, accessories: accessories)
+        } else if settings.petStyle == PetStyle.eyes.rawValue {
+            EyesView(mood: mood, gaze: gaze)
         } else if Snapshots.active {
             GeometryReader { geo in
                 Image(nsImage: IcosaNSView.still(mood: mood, size: geo.size))
@@ -97,7 +99,13 @@ struct PetAvatar: View {
 }
 
 enum PetStyle: String, CaseIterable, Identifiable {
-    case icosa, cat
+    case eyes, icosa, cat
     var id: String { rawValue }
-    var title: String { self == .icosa ? "Икосаэдр" : "Кот" }
+    var title: String {
+        switch self {
+        case .eyes: return "Глаза"
+        case .icosa: return "Икосаэдр"
+        case .cat: return "Кот"
+        }
+    }
 }

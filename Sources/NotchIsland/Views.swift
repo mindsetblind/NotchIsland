@@ -1,4 +1,5 @@
 import AppKit
+import NotchIslandCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -49,7 +50,15 @@ struct IslandView: View {
             content
         }
         .frame(width: size.width + tr * 2, height: size.height, alignment: .top)
-        .background(Color.black)
+        .background {
+            ZStack {
+                Color.black
+                if model.showsGlow {
+                    CoverGlowView(palette: model.coverPalette, moving: model.glowMoves, opacity: model.glowOpacity, notch: model.notchSize)
+                        .transition(.opacity)
+                }
+            }
+        }
         .clipShape(NotchShape(topRadius: tr, bottomRadius: model.bottomRadius))
         // A blurred shadow re-rendered on every frame of a resize is expensive, so it only
         // fades in once the island has finished opening, and fades out fast when it closes.
@@ -100,26 +109,12 @@ struct IslandView: View {
             } else {
                 Color.clear
             }
-        case .music:
-            CompactMusicView(model: model)
-                .frame(width: model.size(for: .music).width, height: model.size(for: .music).height)
-                .transition(.islandContent(scale: 0.8))
-        case .charging:
-            ChargingPeekView(model: model)
-                .frame(width: model.size(for: .charging).width, height: model.notchSize.height)
-                .transition(.islandContent(scale: 0.8))
+        case .music: compact(.music) { CompactMusicView(model: model) }
+        case .charging: compact(.charging) { ChargingPeekView(model: model) }
         case .color:
-            if case .color(let hex) = model.currentActivity {
-                ColorPeekView(model: model, hex: hex)
-                    .frame(width: model.size(for: .color).width, height: model.notchSize.height)
-                    .transition(.islandContent(scale: 0.8))
-            }
+            if case .color(let hex) = model.currentActivity { compact(.color) { ColorPeekView(model: model, hex: hex) } }
         case .device:
-            if case .device(let event) = model.currentActivity {
-                DevicePeekView(model: model, event: event)
-                    .frame(width: model.size(for: .device).width, height: model.notchSize.height)
-                    .transition(.islandContent(scale: 0.8))
-            }
+            if case .device(let event) = model.currentActivity { compact(.device) { DevicePeekView(model: model, event: event) } }
         case .permission:
             if let ask = model.claude.permissions.first {
                 let s = model.size(for: .permission)
@@ -127,22 +122,11 @@ struct IslandView: View {
                     .frame(width: s.width, height: s.height, alignment: .top)
                     .transition(.islandContent(scale: 0.92))
             }
-        case .agent:
-            AgentCompactView(model: model, claude: model.claude)
-                .frame(width: model.size(for: .agent).width, height: model.notchSize.height)
-                .transition(.islandContent(scale: 0.8))
+        case .agent: compact(.agent) { AgentCompactView(model: model, claude: model.claude) }
         case .agentPeek:
-            if case .agentPeek(let peek) = model.currentActivity {
-                AgentPeekView(model: model, peek: peek)
-                    .frame(width: model.size(for: .agentPeek).width, height: model.notchSize.height)
-                    .transition(.islandContent(scale: 0.8))
-            }
+            if case .agentPeek(let peek) = model.currentActivity { compact(.agentPeek) { AgentPeekView(model: model, peek: peek) } }
         case .notice:
-            if case .notice(let notice) = model.currentActivity {
-                NoticeView(model: model, notice: notice)
-                    .frame(width: model.size(for: .notice).width, height: model.notchSize.height)
-                    .transition(.islandContent(scale: 0.8))
-            }
+            if case .notice(let notice) = model.currentActivity { compact(.notice) { NoticeView(model: model, notice: notice) } }
         case .drop:
             let s = model.size(for: .drop)
             DropZoneView(model: model)
@@ -154,6 +138,38 @@ struct IslandView: View {
                 .frame(width: s.width, height: s.height, alignment: .top)
                 .transition(.islandContent(scale: 0.9))
         }
+    }
+
+    private func compact<C: View>(_ state: IslandState, @ViewBuilder _ ears: () -> C) -> some View {
+        CompactIsland(model: model, state: state, ears: ears)
+            .transition(.islandContent(scale: 0.8))
+    }
+}
+
+/// Ears beside the notch and, when there is something to say, one line below it.
+struct CompactIsland<Ears: View>: View {
+    @ObservedObject var model: IslandModel
+    let state: IslandState
+    @ViewBuilder var ears: Ears
+
+    var body: some View {
+        let s = model.size(for: state)
+        let line = model.compactLine(state)
+        VStack(spacing: 0) {
+            ears.frame(height: model.notchSize.height)
+            if let line {
+                Text(line.text)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(line.color)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.horizontal, 16)
+                    .frame(width: s.width, height: IslandModel.lineHeight - 4, alignment: .center)
+                    .id(line.text)
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: s.width, height: s.height, alignment: .top)
     }
 }
 
@@ -215,17 +231,20 @@ struct CompactMusicView: View {
     @ObservedObject var model: IslandModel
 
     var body: some View {
-        // A bit larger than the notch (wider ears, slightly taller) so the cover is readable at a glance.
-        EarsLayout(notchWidth: model.notchSize.width, height: model.size(for: .music).height) {
-            ArtworkView(image: model.artwork, size: 26, corner: 7)
+        let playing = model.nowPlaying?.isPlaying ?? false
+        EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height) {
+            HStack(spacing: 6) {
+                ArtworkView(image: model.artwork, size: 24, corner: 7).opacity(playing ? 1 : 0.5)
+                if let agent = model.agentBesideMusic { AgentIcon(agent: agent, size: 19) }
+            }
         } right: {
             if model.showsPet {
-                // The pet's eyes bounce like equalizer bars while music plays.
-                PetView(mood: model.petMood, size: 17, gaze: model.petGaze, accessories: model.petAccessories,
+                // Its eyes bounce like equalizer bars while music plays and close on pause.
+                PetView(mood: model.restingPetMood, size: 17, gaze: model.petGaze, accessories: model.petAccessories,
                         extras: PetExtras(agents: model.petAgents))
             } else {
-                EqualizerView(isPlaying: model.nowPlaying?.isPlaying ?? false, tint: .white)
-                    .frame(width: 22, height: 17)
+                EqualizerView(isPlaying: playing, tint: Color(model.coverPalette.accent))
+                    .frame(width: 22, height: 16)
             }
         }
     }
@@ -252,15 +271,10 @@ struct ChargingPeekView: View {
     @ObservedObject var model: IslandModel
 
     var body: some View {
-        EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height) {
-            Text("зарядка").font(.system(size: 12)).foregroundStyle(.white.opacity(0.75))
+        AlertEars(model: model) {
+            Image(systemName: "bolt.fill").font(.system(size: 14)).foregroundStyle(IslandColor.green)
         } right: {
-            HStack(spacing: 6) {
-                Text("\(model.battery.level)%")
-                    .font(.system(size: 12).monospacedDigit())
-                    .foregroundStyle(.green)
-                BatteryGlyph(battery: model.battery)
-            }
+            Text("\(model.battery.level)%").font(.system(size: 13, weight: .medium).monospacedDigit())
         }
     }
 }
@@ -269,49 +283,37 @@ struct ChargingPeekView: View {
 
 struct ExpandedView: View {
     @ObservedObject var model: IslandModel
-    /// The tab whose icon is under the pointer: its name shows in the header.
-    @State private var hoveredTab: IslandTab?
-    /// Right after switching (a swipe especially) the header names the new tab for a moment.
-    @State private var announcedTab: IslandTab?
-    @State private var announceTask: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 0) {
-            // Quiet header: the pet acting out the tab (or the dash you point at), settings and quit.
             EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height) {
-                HStack(spacing: 7) {
-                    TabPet(model: model, claude: model.claude, tab: hoveredTab ?? model.selectedTab)
-                    if let named = hoveredTab ?? announcedTab {
-                        Text(named.title)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.6))
-                            .lineLimit(1)
-                            .id(named)
-                            .transition(.opacity)
-                    }
-                }
-                .animation(.easeOut(duration: 0.15), value: hoveredTab ?? announcedTab)
-                    .padding(.leading, IslandModel.inset - 4)
+                HeaderTitle(model: model, claude: model.claude)
+                    .padding(.leading, IslandModel.cardInset + 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } right: {
-                HStack(spacing: 0) {
+                HStack(spacing: 2) {
                     Spacer()
-                    IconButton(systemName: "gearshape", size: 10) { model.openSettings() }
-                        .foregroundStyle(.white.opacity(0.45))
+                    if model.selectedTab == .clipboard, model.settings.clipboardEnabled { ClipboardHeaderButtons(model: model) }
+                    if model.settings.petHotKeyEnabled {
+                        Button { model.setHovering(false); PetPanelController.shared.open() } label: {
+                            Text("pet · ⌥⇧Space").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                                .padding(.horizontal, 8).frame(height: 24).contentShape(Rectangle())
+                        }
+                        .buttonStyle(SoftButtonStyle(corner: 8))
+                        .help("Позвать pet")
+                    }
+                    IconButton(systemName: "gearshape", size: 12) { model.openSettings() }
+                        .foregroundStyle(.white.opacity(0.6))
                         .help("Настройки")
                         .accessibilityLabel("Настройки")
-                    IconButton(systemName: "power", size: 10) { NSApp.terminate(nil) }
-                        .foregroundStyle(.white.opacity(0.45))
-                        .help("Выйти")
-                        .accessibilityLabel("Выйти из NotchIsland")
                 }
-                .padding(.trailing, IslandModel.inset - 7) // power button has its own 7pt hit padding
+                .padding(.trailing, IslandModel.cardInset - 2)
             }
 
-            // Every tab shares the player's height, so switching tabs never resizes the island.
+            // Every tab has the same height, so switching tabs never resizes the island.
             ZStack(alignment: .top) {
                 switch model.selectedTab {
-                case .music: MediaPanel(model: model).transition(.islandContent(scale: 0.97))
+                case .music: HomeTab(model: model, claude: model.claude).transition(.islandContent(scale: 0.97))
                 case .apps: AppsTab(model: model).transition(.islandContent(scale: 0.97))
                 case .shelf: ShelfTab(model: model).transition(.islandContent(scale: 0.97))
                 case .clipboard: ClipboardTab(model: model, history: model.clipboard, store: model.clipboard.store)
@@ -321,94 +323,106 @@ struct ExpandedView: View {
                 case .tools: ToolsTab(model: model).transition(.islandContent(scale: 0.97))
                 }
             }
-            .frame(height: IslandModel.artworkSize)
-            .padding(.horizontal, IslandModel.inset)
-            .padding(.top, IslandModel.contentTop)
-            .padding(.bottom, IslandModel.contentBottom)
-            .overlay(alignment: .bottom) {
-                TabBar(model: model, hovered: $hoveredTab).padding(.bottom, 4)
-            }
+            .frame(height: IslandModel.cardHeight)
+            .padding(.horizontal, IslandModel.cardInset)
+            .padding(.vertical, IslandModel.contentTop)
+
+            TabBar(model: model)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .leading) {
+                    // Quiet Home already shows the limits as big tiles.
+                    if model.selectedTab != .music || model.homeShowsMusic || model.claude.isAnyWorking || model.claude.isAnyWaiting {
+                        LimitArcs(model: model)
+                    }
+                }
+                .padding(.horizontal, IslandModel.cardInset)
+                .padding(.bottom, IslandModel.contentBottom)
 
             if model.selectedTab == .music && model.showPlaylist {
                 PlaylistPanel(model: model)
                     .frame(height: IslandModel.playlistHeight)
-                    .padding(.horizontal, IslandModel.inset - 8)
+                    .padding(.horizontal, IslandModel.cardInset)
                     .padding(.bottom, IslandModel.contentBottom)
                     .transition(.islandContent(scale: 0.96))
             }
         }
-        .onChange(of: model.selectedTab) { _, tab in
-            announcedTab = tab
-            announceTask?.cancel()
-            announceTask = Task { @MainActor in
-                try? await Task.sleep(for: .seconds(1.4))
-                guard !Task.isCancelled else { return }
-                announcedTab = nil
-            }
-        }
     }
 }
 
-/// The pet in the header, doing what the tab is about: dancing to music, apps orbiting it, hungry for
-/// files (or full of them), copies rolling over it, thinking with the agents, being built for tools.
-struct TabPet: View {
+/// What the open tab is about, left of the notch.
+private struct HeaderTitle: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var claude: ClaudeMonitor
-    let tab: IslandTab
 
     var body: some View {
-        PetView(mood: mood, size: 15, extras: PetExtras(agents: tab == .apps ? 3 : 0, motif: motif))
-            .accessibilityLabel(tab.title)
-    }
-
-    private var mood: PetMood {
-        switch tab {
-        case .music: return model.nowPlaying?.isPlaying == true ? .dancing : .idle
-        case .apps, .clipboard, .tools: return .idle
-        case .shelf: return model.shelf.isEmpty ? .hungry : .full
-        case .agents: return claude.isAnyWaiting ? .attention : claude.isAnyWorking ? .thinking : .idle
+        HStack(spacing: 10) {
+            if model.selectedTab == .music, let np = model.nowPlaying, np.isPlaying {
+                EqualizerView(isPlaying: true, tint: Color(model.coverPalette.accent)).frame(width: 18, height: 14)
+            }
+            Text(title).font(.system(size: 12)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
         }
     }
 
-    private var motif: IcosaMotif {
-        switch tab {
-        case .clipboard: return .ripple
-        case .tools: return .build
-        default: return .none
-        }
+    private var title: String {
+        guard model.selectedTab == .music else { return model.selectedTab.title }
+        if model.homeShowsMusic { return model.nowPlaying?.isPlaying == true ? "Сейчас играет" : "Пауза" }
+        let busy = AgentRow.all(.shared, claude).filter { $0.status == .working || $0.status == .waiting }.count
+        if busy > 0, claude.isAnyWorking || claude.isAnyWaiting { return busy == 1 ? "Агент работает" : "Агенты работают · \(busy)" }
+        return "Лимиты и сессии"
     }
 }
 
-/// Tabs as a row of small icons under the content: the current one is white, the rest dim.
-/// Pointing at an icon shows the tab's name in the header.
+/// Named tabs with a pill that stretches toward the new one and then pulls its tail in:
+/// the leading edge runs on a stiff spring, the trailing one on a soft spring.
 struct TabBar: View {
     @ObservedObject var model: IslandModel
-    @Binding var hovered: IslandTab?
+    @State private var left: CGFloat = 0
+    @State private var right: CGFloat = 0
+    private static let width: CGFloat = 100
+    private static let stiff = Animation.interpolatingSpring(stiffness: 620, damping: 40)
+    private static let soft = Animation.interpolatingSpring(stiffness: 170, damping: 19)
 
     var body: some View {
+        let tabs = model.visibleTabs
         HStack(spacing: 0) {
-            ForEach(model.visibleTabs) { tab in
+            ForEach(tabs) { tab in
                 let selected = model.selectedTab == tab
-                let lit = selected || hovered == tab
-                // A file waits on the shelf: its dash stays a little brighter.
-                let waiting = tab == .shelf && !model.shelf.isEmpty
                 Button { model.selectTab(tab) } label: {
-                    Image(systemName: tab.symbol)
-                        .font(.system(size: 9, weight: selected ? .semibold : .regular))
-                        .foregroundStyle(.white.opacity(selected ? 1 : lit ? 0.7 : waiting ? 0.55 : 0.28))
-                        .scaleEffect(selected ? 1.15 : 1)
-                        .frame(width: 26, height: 16)
-                        .contentShape(Rectangle())
+                    Text(tab.title)
+                        .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? Color.black : .white.opacity(0.65))
+                        .frame(width: Self.width, height: 28)
+                        .overlay(alignment: .topTrailing) {
+                            // A file waits on the shelf.
+                            if tab == .shelf, !model.shelf.isEmpty, !selected {
+                                Circle().fill(.white.opacity(0.6)).frame(width: 4, height: 4).padding(.top, 8).padding(.trailing, 24)
+                            }
+                        }
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
-                .onHover { h in hovered = h ? tab : (hovered == tab ? nil : hovered) }
-                .help(tab.title)
-                .accessibilityLabel(tab.title)
+                .buttonStyle(SoftButtonStyle(corner: 14, scale: 1.03))
                 .accessibilityAddTraits(selected ? [.isSelected] : [])
             }
         }
-        .animation(.spring(duration: 0.3, bounce: 0.2), value: model.selectedTab)
-        .animation(.easeOut(duration: 0.12), value: hovered)
+        .background(alignment: .leading) {
+            Capsule().fill(.white.opacity(0.92))
+                .frame(width: max(20, right - left), height: 28)
+                .offset(x: left)
+        }
+        .padding(3)
+        .background(.white.opacity(0.07), in: Capsule())
+        .onAppear { place(animated: false) }
+        .onChange(of: model.selectedTab) { _, _ in place(animated: true) }
+        .onChange(of: tabs) { _, _ in place(animated: false) }
+    }
+
+    private func place(animated: Bool) {
+        let i = CGFloat(model.visibleTabs.firstIndex(of: model.selectedTab) ?? 0)
+        let l = i * Self.width, r = l + Self.width
+        guard animated, !IslandModel.reduceMotion else { left = l; right = r; return }
+        let forward = l > left
+        withAnimation(forward ? Self.soft : Self.stiff) { left = l }
+        withAnimation(forward ? Self.stiff : Self.soft) { right = r }
     }
 }
 
@@ -422,144 +436,22 @@ private struct EmptyTab: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: symbol).font(.system(size: 22, weight: .light)).foregroundStyle(.white.opacity(0.3))
-                .frame(width: IslandModel.artworkSize, height: IslandModel.artworkSize)
+                .frame(width: 80)
             VStack(alignment: .leading, spacing: 10) {
                 Text(text).font(.system(size: 13)).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
                 if let buttonTitle { PillButton(title: buttonTitle, action: action) }
             }
             Spacer(minLength: 0)
         }
-    }
-}
-
-struct MediaPanel: View {
-    @ObservedObject var model: IslandModel
-    /// The cover beside the title: small enough to leave a full-width row for the controls below.
-    static let coverSize: CGFloat = 56
-    /// The volume slider takes the progress bar's place until you leave it alone for a few seconds.
-    @State private var showVolume = false
-    @State private var volumeTouch = 0
-
-    var body: some View {
-        if let np = model.nowPlaying {
-            // Two rows: the track (small cover, title, position) on top, the controls across the whole
-            // width beneath — so play/pause sits on the island's centre line, the same as the tab icons.
-            VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    ArtworkView(image: model.artwork, size: Self.coverSize, corner: 8)
-
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(alignment: .top, spacing: 8) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(np.title).font(.system(size: 14)).lineLimit(1)
-                                Text(np.artist).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            if let other = model.mediaSources.first(where: { $0 != np.source }) {
-                                SourceSwitchButton(target: other) { model.switchMediaSource() }
-                                    .transition(.opacity)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        if showVolume, let volume = np.volume {
-                            VolumeRow(volume: volume, onChange: { model.setVolume($0); volumeTouch += 1 })
-                                .transition(.opacity)
-                                .task(id: volumeTouch) {
-                                    try? await Task.sleep(for: .seconds(4))
-                                    if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { showVolume = false } }
-                                }
-                        } else {
-                            ProgressRow(np: np) { model.seek(to: $0) }
-                                .transition(.opacity)
-                        }
-                    }
-                    .frame(height: Self.coverSize)
-                }
-
-                Spacer(minLength: 0)
-
-                HStack(spacing: 6) {
-                    MacMediaButton(systemName: "backward.fill", size: 15) { model.perform(.previous) }
-                        .accessibilityLabel("Предыдущий трек")
-                    MacMediaButton(systemName: np.isPlaying ? "pause.fill" : "play.fill", size: 21) { model.perform(.playPause) }
-                        .accessibilityLabel(np.isPlaying ? "Пауза" : "Воспроизвести")
-                    MacMediaButton(systemName: "forward.fill", size: 15) { model.perform(.next) }
-                        .accessibilityLabel("Следующий трек")
-                }
-                .frame(maxWidth: .infinity)
-                .overlay(alignment: .leading) {
-                    if np.source == .youtube {
-                        // A video: no shuffle — just say where it plays.
-                        Image(systemName: "play.rectangle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.45))
-                            .padding(.leading, 6)
-                            .help("Видео в браузере")
-                    } else {
-                        MacMediaButton(systemName: "shuffle", size: 11, isOn: np.isShuffling, secondary: true) { model.toggleShuffle() }
-                            .help(np.isShuffling ? "Перемешивание включено" : "Перемешивание выключено")
-                            .accessibilityLabel(np.isShuffling ? "Перемешивание включено" : "Перемешивание выключено")
-                    }
-                }
-                .overlay(alignment: .trailing) {
-                    HStack(spacing: 2) {
-                        if let volume = np.volume {
-                            MacMediaButton(systemName: VolumeRow.icon(for: volume), size: 11, isOn: showVolume, secondary: true) {
-                                withAnimation(.easeOut(duration: 0.2)) { showVolume.toggle() }
-                                volumeTouch += 1
-                            }
-                            .help(np.source == .spotify ? "Громкость Spotify" : "Громкость «Музыки»")
-                            .accessibilityLabel("Громкость")
-                        }
-                        SpeakerButton(model: model, size: 11, macStyle: true)
-                        if np.source != .youtube {
-                            MacMediaButton(systemName: "list.bullet", size: 11, isOn: model.showPlaylist, secondary: true) { model.togglePlaylist() }
-                                .help("Плейлист")
-                                .accessibilityLabel("Плейлист")
-                        }
-                    }
-                }
-                .padding(.bottom, -4) // optical: buttons carry hit padding below the glyph
-            }
-        } else {
-            HStack(spacing: 14) {
-                Image(systemName: "music.note").font(.system(size: 22, weight: .light)).foregroundStyle(.white.opacity(0.3))
-                    .frame(width: IslandModel.artworkSize, height: IslandModel.artworkSize)
-                VStack(alignment: .leading, spacing: 10) {
-                    switch model.mediaProblem {
-                    case .denied(let source)?:
-                        Text("Нет доступа к \(source == .spotify ? "Spotify" : "«Музыке»")")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text("Разреши NotchIsland управлять приложением: Конфиденциальность → Автоматизация.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        PillButton(title: "Открыть настройки") { model.openAutomationSettings() }
-                    case .unavailable(let source)?:
-                        Text("\(source == .spotify ? "Spotify" : "«Музыка»") не отвечает")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text("Остров попробует снова через минуту.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                    case nil:
-                        Text("Ничего не играет").font(.system(size: 14)).foregroundStyle(.white.opacity(0.75))
-                        HStack(spacing: 8) {
-                            PillButton(title: "Музыка") { open("com.apple.Music") }
-                            PillButton(title: "Spotify") { open("com.spotify.client") }
-                        }
-                    }
-                }
-                Spacer()
-            }
-        }
-    }
-
-    private func open(_ bundleID: String) {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
-        NSWorkspace.shared.openApplication(at: url, configuration: .init())
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .islandCard()
     }
 }
 
 struct ProgressRow: View {
     let np: NowPlaying
+    var tint: Color = .white
     var onSeek: (Double) -> Void = { _ in }
 
     /// 0…1 while the bar is being dragged; the bar follows the finger, the player jumps on release.
@@ -578,7 +470,7 @@ struct ProgressRow: View {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.2))
-                        Capsule().fill(.white.opacity(active ? 1 : 0.85))
+                        Capsule().fill(tint)
                             .frame(width: max(4, geo.size.width * fraction))
                     }
                     .frame(height: active ? 6 : 4)
@@ -767,7 +659,7 @@ struct AppsTab: View {
                      buttonTitle: "Добавить") { model.addApps() }
         } else {
             HScroll {
-                HStack(spacing: 4) {
+                HStack(spacing: 14) {
                     ForEach(model.apps, id: \.self) { url in
                         AppIcon(model: model, url: url)
                             .transition(.scale(0.5).combined(with: .opacity))
@@ -787,8 +679,10 @@ struct AppsTab: View {
                     }
                     .buttonStyle(.plain)
                 }
-                .frame(maxHeight: .infinity)
+                .frame(minWidth: IslandModel.expandedWidth - 2 * IslandModel.cardInset - 28, maxHeight: .infinity)
             }
+            .padding(.horizontal, 14)
+            .islandCard()
         }
     }
 }
@@ -807,7 +701,7 @@ private struct AppIcon: View {
             Image(nsImage: model.icon(for: url))
                 .resizable()
                 .frame(width: 46, height: 46)
-                .scaleEffect(hover ? 1.12 : 1, anchor: .bottom)
+                .scaleEffect(hover ? 1.05 : 1).brightness(hover ? 0.06 : 0)
             Text(url.deletingPathExtension().lastPathComponent)
                 .font(.system(size: 10))
                 .lineLimit(1)
@@ -839,47 +733,45 @@ struct ShelfTab: View {
     @ObservedObject var model: IslandModel
 
     var body: some View {
-        if model.shelf.isEmpty {
-            EmptyTab(symbol: "tray", text: "Перетащи файлы к вырезу и брось их на «Полку»")
-        } else {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(Self.filesLabel(model.shelf.count))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.45))
-                    Spacer()
-                    IconButton(systemName: "paperplane", size: 10) { model.airDrop(urls: model.shelf) }
-                        .foregroundStyle(.secondary)
-                        .help("Отправить всё по AirDrop")
-                    IconButton(systemName: "trash", size: 10) { model.clearShelf() }
-                        .foregroundStyle(.secondary)
-                        .help("Очистить полку")
-                }
-                HScroll {
-                    HStack(spacing: 6) {
-                        ForEach(model.shelf, id: \.self) { url in
-                            ShelfItem(model: model, url: url)
-                                .transition(.scale(0.6).combined(with: .opacity))
-                        }
+        HStack(spacing: 10) {
+            VStack(spacing: 8) {
+                Image(systemName: "square.and.arrow.down").font(.system(size: 20, weight: .light))
+                Text("Перетащи файл\nк вырезу").font(.system(size: 12)).multilineTextAlignment(.center)
+                if !model.shelf.isEmpty {
+                    HStack(spacing: 2) {
+                        IconButton(systemName: "paperplane", size: 11) { model.airDrop(urls: model.shelf) }.help("Отправить всё по AirDrop")
+                        IconButton(systemName: "trash", size: 11) { model.clearShelf() }.help("Очистить полку")
                     }
-                    .padding(.horizontal, 2)
                 }
+            }
+            .foregroundStyle(.white.opacity(0.55))
+            .frame(width: model.shelf.isEmpty ? nil : 150)
+            .frame(maxWidth: model.shelf.isEmpty ? .infinity : nil, maxHeight: .infinity)
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(.white.opacity(0.25), style: StrokeStyle(lineWidth: 1.5, dash: [5, 5])))
+            if model.shelf.count > 4 {
+                HScroll { HStack(spacing: 10) { items.frame(width: 138) } }
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            } else {
+                items
             }
         }
     }
 
-    private static func filesLabel(_ n: Int) -> String {
-        let mod10 = n % 10, mod100 = n % 100
-        let word = mod10 == 1 && mod100 != 11 ? "файл"
-            : (2...4).contains(mod10) && !(12...14).contains(mod100) ? "файла" : "файлов"
-        return "\(n) \(word)"
+    private var items: some View {
+        ForEach(model.shelf, id: \.self) { url in
+            ShelfItem(model: model, url: url).transition(.scale(0.8).combined(with: .opacity))
+        }
     }
 }
 
+/// A file: its preview and name; what can be done with it appears under the pointer.
 struct ShelfItem: View {
     @ObservedObject var model: IslandModel
     let url: URL
     @State private var hover: Bool
+    @State private var busy = false
+    @State private var problem: String?
 
     init(model: IslandModel, url: URL, hover: Bool = false) {
         self.model = model
@@ -888,38 +780,21 @@ struct ShelfItem: View {
     }
 
     var body: some View {
-        VStack(spacing: 3) {
-            Image(nsImage: model.icon(for: url))
-                .resizable()
-                .frame(width: 38, height: 38)
-                .overlay(alignment: .topTrailing) {
-                    if hover {
-                        Button { model.removeFromShelf(url) } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 14))
-                                .symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, Color(white: 0.35))
-                                .background(Circle().fill(.black).padding(1))
-                        }
-                        .buttonStyle(.plain)
-                        .offset(x: 7, y: -5)
-                        .transition(.scale(0.5).combined(with: .opacity))
-                        .help("Убрать с полки")
-                    }
-                }
-            Text(url.lastPathComponent)
-                .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.6))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(width: 64)
+        VStack(spacing: 8) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.06))
+                FileThumbnailView(url: url, side: 84)
+                if hover || busy || problem != nil { actions.transition(.opacity) }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            Text(url.lastPathComponent).font(.system(size: 12)).lineLimit(1).truncationMode(.middle).padding(.horizontal, 4)
         }
-        .padding(.top, 7)          // room for the close button above the icon
-        .padding(.bottom, 4)
-        .padding(.horizontal, 2)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(hover ? 0.08 : 0)))
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .islandCard()
         .contentShape(Rectangle())
-        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hover = h } }
+        .scaleEffect(hover && !IslandModel.reduceMotion ? 1.01 : 1)
+        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h; if !h { problem = nil } } }
         .onTapGesture(count: 2) { NSWorkspace.shared.open(url) }
         .onDrag {
             model.beginDragOut()
@@ -928,11 +803,50 @@ struct ShelfItem: View {
         .contextMenu {
             Button("Открыть") { NSWorkspace.shared.open(url) }
             Button("Показать в Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            Divider()
+            ForEach(ShelfTool.available(for: url), id: \.self) { tool in Button(tool.title) { run(tool) } }
             Button("Отправить по AirDrop") { model.airDrop(urls: [url]) }
             Divider()
             Button("Убрать с полки") { model.removeFromShelf(url) }
         }
         .help(url.path)
+    }
+
+    @ViewBuilder private var actions: some View {
+        ZStack {
+            Color(hex: "#0E0F12")
+            if busy {
+                SpinnerView(color: .white).frame(width: 20, height: 20)
+            } else if let problem {
+                Text(problem).font(.system(size: 11.5)).foregroundStyle(IslandColor.yellow).multilineTextAlignment(.center).padding(6)
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible())], spacing: 6) {
+                    ForEach(ShelfTool.available(for: url), id: \.self) { tool in button(tool.title) { run(tool) } }
+                    button("AirDrop") { model.airDrop(urls: [url]) }
+                    button("Убрать") { model.removeFromShelf(url) }
+                }
+                .padding(6)
+            }
+        }
+    }
+
+    private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 3)
+                .frame(maxWidth: .infinity, minHeight: 27)
+                .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(SoftButtonStyle(corner: 8))
+    }
+
+    private func run(_ tool: ShelfTool) {
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            do { model.addToShelf(urls: [try await tool.run(url)]) } catch {
+                problem = (error as? ShelfTool.Failure)?.errorDescription ?? "Не получилось"
+            }
+        }
     }
 }
 
@@ -940,78 +854,101 @@ struct ShelfItem: View {
 
 struct ToolsTab: View {
     @ObservedObject var model: IslandModel
+    @ObservedObject private var home = SmartHomeController.shared
 
     var body: some View {
-        HStack(spacing: 4) {
-            ToolTile(symbol: "eyedropper", title: "Пипетка") { model.pickColor() }
-            ToolTile(symbol: "house", title: "Дом") { model.openHome() }
-                .help("План квартиры и лампы Умного дома Яндекса")
-            ToolTile(symbol: "sparkles", title: "Чистка") { model.startCleaning() }
-                .help("Чёрный экран, клавиатура и трекпад отключены. Выход — удерживать Esc 2 с")
-                .contextMenu {
-                    ForEach(CleaningMode.durations, id: \.self) { d in
-                        Button(d < 60 ? "Чистка на \(Int(d)) с" : "Чистка на \(Int(d / 60)) мин") {
-                            model.startCleaning(duration: d)
-                        }
-                    }
-                    Divider()
-                    if CleaningMode.shared.blocksMediaKeys {
-                        Text("Клавиши яркости и громкости тоже блокируются")
-                    } else {
-                        Button("Блокировать и клавиши яркости/громкости…") { CleaningMode.requestMediaKeyBlocking() }
-                    }
-                }
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("цвета").font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
-                        .lineLimit(1).fixedSize()
-                    Spacer()
-                    if !model.colorHistory.isEmpty {
-                        IconButton(systemName: "trash", size: 10) { model.clearColors() }
-                            .foregroundStyle(.secondary)
-                            .help("Очистить историю цветов")
-                    }
-                }
+        HStack(spacing: 10) {
+            card("Пипетка", trailing: model.colorHistory.first) {
                 if model.colorHistory.isEmpty {
-                    Spacer(minLength: 0)
+                    note("Возьми цвет с экрана, он скопируется и останется здесь")
                 } else {
-                    HScroll {
-                        HStack(spacing: 6) {
-                            ForEach(model.colorHistory, id: \.self) { hex in
-                                ColorSwatch(model: model, hex: hex)
-                                    .transition(.scale(0.5).combined(with: .opacity))
-                            }
-                        }
-                        .padding(.vertical, 3)
-                        .padding(.horizontal, 2)
+                    HStack(spacing: 6) {
+                        ForEach(model.colorHistory.prefix(5), id: \.self) { ColorSwatch(model: model, hex: $0).frame(maxWidth: 52) }
+                        Spacer(minLength: 0)
                     }
+                }
+            } button: {
+                CardButton(title: "Взять цвет") { model.pickColor() }
+            }
+
+            card("Дом", trailing: nil) {
+                if lamps.isEmpty {
+                    note(home.loggedIn ? (home.error ?? (home.loading ? "Загружаю лампы…" : "Ламп не нашлось")) : "Подключи Умный дом Яндекса, чтобы включать лампы отсюда")
+                } else {
+                    VStack(spacing: 2) { ForEach(lamps) { lamp in LampSwitch(home: home, lamp: lamp) } }
+                }
+            } button: {
+                CardButton(title: home.loggedIn ? "План квартиры" : "Подключить") { model.openHome() }
+            }
+
+            card("Чистка", trailing: nil) {
+                note("Протри экран и клавиатуру, нажатия не сработают. Выход: удерживай Esc")
+            } button: {
+                CardButton(title: "Начать", primary: true) { model.startCleaning() }
+            }
+            .contextMenu {
+                ForEach(CleaningMode.durations, id: \.self) { d in
+                    Button(d < 60 ? "Чистка на \(Int(d)) с" : "Чистка на \(Int(d / 60)) мин") { model.startCleaning(duration: d) }
+                }
+                Divider()
+                if CleaningMode.shared.blocksMediaKeys {
+                    Text("Клавиши яркости и громкости тоже блокируются")
+                } else {
+                    Button("Блокировать и клавиши яркости/громкости…") { CleaningMode.requestMediaKeyBlocking() }
                 }
             }
         }
+        .onAppear { home.refresh(quiet: !home.snapshot.lamps.isEmpty) }
+    }
+
+    private var lamps: [HomeLamp] { Array(home.snapshot.lamps.prefix(2)) }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.65)).lineLimit(3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func card<C: View, B: View>(_ title: String, trailing: String?, @ViewBuilder content: () -> C, @ViewBuilder button: () -> B) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Spacer()
+                if let trailing { Text(trailing).font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(.white.opacity(0.7)) }
+            }
+            Spacer(minLength: 0)
+            content()
+            Spacer(minLength: 0)
+            button()
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .islandCard()
     }
 }
 
-/// Square tool button, same size as the player artwork so tabs line up.
-private struct ToolTile: View {
-    let symbol: String
-    let title: String
-    let action: () -> Void
-    @State private var hover = false
+private struct LampSwitch: View {
+    @ObservedObject var home: SmartHomeController
+    let lamp: HomeLamp
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 20, weight: .light))
-                    .foregroundStyle(.white.opacity(hover ? 1 : 0.75))
-                Text(title).font(.system(size: 11)).foregroundStyle(.white.opacity(hover ? 0.9 : 0.45))
+        let on = lamp.isOn ?? false
+        Button { home.toggle(lamp.id) } label: {
+            HStack {
+                Text(lamp.name).font(.system(size: 13)).lineLimit(1).foregroundStyle(.white.opacity(on ? 1 : 0.65))
+                Spacer()
+                Capsule().fill(.white.opacity(on ? 0.92 : 0.16)).frame(width: 36, height: 20)
+                    .overlay(alignment: on ? .trailing : .leading) {
+                        Circle().fill(on ? .black : .white).frame(width: 16, height: 16).padding(2)
+                    }
             }
-            .frame(width: IslandModel.artworkSize, height: IslandModel.artworkSize)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(hover ? 0.05 : 0)))
+            .padding(.horizontal, 4)
+            .frame(height: 30)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .onHover { h in withAnimation(.spring(duration: 0.25, bounce: 0.4)) { hover = h } }
+        .buttonStyle(SoftButtonStyle(corner: 8, scale: 1.015))
+        .animation(.easeOut(duration: 0.18), value: on)
+        .accessibilityLabel(lamp.name)
+        .accessibilityValue(on ? "включена" : "выключена")
     }
 }
 
@@ -1019,37 +956,31 @@ private struct ColorSwatch: View {
     @ObservedObject var model: IslandModel
     let hex: String
     @State private var copied = false
-    @State private var hover = false
 
     var body: some View {
-        VStack(spacing: 4) {
-            Circle()
+        Button { copy(hex) } label: {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .fill(Color(hex: hex))
-                .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 1))
                 .overlay {
                     if copied {
                         Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
                             .foregroundStyle(Color(hex: hex).isLight ? .black : .white)
                     }
                 }
-                .frame(width: 34, height: 34)
-                .scaleEffect(hover ? 1.1 : 1)
-            Text(hex)
-                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .frame(height: 38)
         }
-        .frame(width: 58)
-        .contentShape(Rectangle())
-        .onHover { h in withAnimation(.spring(duration: 0.25, bounce: 0.4)) { hover = h } }
-        .onTapGesture { copy(hex) }
+        .buttonStyle(SoftButtonStyle(corner: 11, scale: 1.05))
         .contextMenu {
             Button("Копировать HEX  \(hex)") { copy(hex) }
             Button("Копировать rgb(…)") { copy(Color.cssRGB(hex)) }
             Button("Копировать Color(red:…)") { copy(Color.swiftUI(hex)) }
             Divider()
             Button("Удалить") { model.removeColor(hex) }
+            Button("Очистить историю") { model.clearColors() }
         }
-        .help("Клик — скопировать \(hex)")
+        .help("Скопировать \(hex)")
+        .accessibilityLabel("Скопировать \(hex)")
     }
 
     private func copy(_ text: String) {
@@ -1066,19 +997,10 @@ struct ColorPeekView: View {
     let hex: String
 
     var body: some View {
-        EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height) {
-            HStack(spacing: 7) {
-                Circle().fill(Color(hex: hex))
-                    .frame(width: 9, height: 9)
-                Text("скопировано").font(.system(size: 12)).foregroundStyle(.white.opacity(0.75))
-            }
-            .padding(.leading, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        AlertEars(model: model) {
+            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: hex)).frame(width: 18, height: 18)
         } right: {
-            Text(hex)
-                .font(.system(size: 12, design: .monospaced))
-                .padding(.trailing, 14)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(IslandColor.green)
         }
     }
 }
@@ -1121,32 +1043,17 @@ struct DevicePeekView: View {
     let event: DeviceEvent
 
     var body: some View {
-        EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height) {
-            Text(event.name)
-                .font(.system(size: 12))
-                .lineLimit(1)
-                .foregroundStyle(.white.opacity(event.connected ? 0.75 : 0.4))
-            .padding(.leading, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        AlertEars(model: model) {
+            Image(systemName: event.symbol).font(.system(size: 15)).opacity(event.connected ? 1 : 0.45)
         } right: {
-            Group {
-                if !event.connected {
-                    Text("отключено").foregroundStyle(.white.opacity(0.4))
-                } else if let battery = event.battery {
-                    HStack(spacing: 5) {
-                        Text("\(battery)%").foregroundStyle(battery <= 20 ? .red : .green)
-                        BatteryGlyph(battery: Battery(level: battery, isCharging: false, onAC: false, hasBattery: true))
-                    }
-                    .help(event.detail ?? "")
-                } else if let detail = event.detail {
-                    Text(detail).foregroundStyle(.secondary).lineLimit(1)
-                } else {
-                    Text("подключено").foregroundStyle(.green)
-                }
+            if !event.connected {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.45))
+            } else if let battery = event.battery {
+                Text("\(battery)%").font(.system(size: 13, weight: .medium).monospacedDigit())
+                    .foregroundStyle(battery <= 20 ? IslandColor.red : .white)
+            } else {
+                Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(IslandColor.green)
             }
-            .font(.system(size: 12).monospacedDigit())
-            .padding(.trailing, 14)
-            .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 }
@@ -1450,28 +1357,6 @@ final class EqualizerNSView: NSView {
     }
 }
 
-struct BatteryGlyph: View {
-    let battery: Battery
-
-    var body: some View {
-        let color: Color = battery.onAC ? .green : (battery.level <= 20 ? .red : .white)
-        HStack(spacing: 1) {
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 3).stroke(.white.opacity(0.5), lineWidth: 1)
-                RoundedRectangle(cornerRadius: 1.5).fill(color)
-                    .frame(width: max(2, 18 * CGFloat(battery.level) / 100))
-                    .padding(2)
-                if battery.isCharging {
-                    Image(systemName: "bolt.fill").font(.system(size: 7, weight: .black))
-                        .foregroundStyle(.black).frame(maxWidth: .infinity)
-                }
-            }
-            .frame(width: 24, height: 12)
-            RoundedRectangle(cornerRadius: 1).fill(.white.opacity(0.5)).frame(width: 1.5, height: 4)
-        }
-    }
-}
-
 struct IconButton: View {
     let systemName: String
     let size: CGFloat
@@ -1483,8 +1368,8 @@ struct IconButton: View {
             Image(systemName: systemName)
                 .font(.system(size: size, weight: .semibold))
                 .frame(width: size + 14, height: size + 10)
-                .background(Circle().fill(.white.opacity(hover ? 0.12 : 0)))
-                .scaleEffect(hover ? 1.08 : 1)
+                .background(Circle().fill(.white.opacity(hover ? 0.08 : 0)))
+                .scaleEffect(hover ? 1.05 : 1)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1566,10 +1451,11 @@ struct MacMediaButtonStyle: ButtonStyle {
                         Circle().fill(.white.opacity(0.9)).padding(3)
                     } else {
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(.white.opacity(configuration.isPressed ? 0.18 : hover ? 0.1 : 0))
+                            .fill(.white.opacity(configuration.isPressed ? 0.18 : hover ? 0.08 : 0))
                     }
                 }
                 .opacity(configuration.isPressed ? 0.65 : 1)
+                .scaleEffect(hover && !IslandModel.reduceMotion ? 1.05 : 1)
                 .contentShape(Rectangle())
                 .onHover { hover = $0 }
                 .animation(.easeOut(duration: 0.12), value: hover)

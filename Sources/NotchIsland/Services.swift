@@ -277,6 +277,15 @@ final class MediaService: @unchecked Sendable {
         }
     }
 
+    /// Apple Music's heart (a star in newer versions) for the current track.
+    func musicLiked() async -> Bool? {
+        await withCheckedContinuation { cont in
+            queue.async { cont.resume(returning: self.execute("tell application \"Music\" to return favorited of current track").result?.booleanValue) }
+        }
+    }
+
+    func setMusicLiked(_ on: Bool) { runAsync("tell application \"Music\" to set favorited of current track to \(on)") }
+
     func setShuffle(_ on: Bool, for source: MediaSource) {
         guard source.usesAppleScript else { return }
         let property = source == .spotify ? "shuffling" : "shuffle enabled"

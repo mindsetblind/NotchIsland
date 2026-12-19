@@ -84,72 +84,40 @@ private struct AnswerButton: View {
     }
 }
 
-// MARK: - Collapsed: face on the left, status (or the music EQ) on the right
+// MARK: - Collapsed: the agent's icon on the left, its clock (or the pet, when it waits for you) on the right
 
 struct AgentCompactView: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var claude: ClaudeMonitor
 
     var body: some View {
-        if model.showsPet {
-            // The pet always lives on the right; the left shows what's going on.
-            EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height) {
-                if model.nowPlaying?.isPlaying == true {
-                    ArtworkView(image: model.artwork, size: 22, corner: 6)
-                } else {
-                    AgentStatusGlyph(mood: claude.mood)
-                }
-            } right: {
-                PetView(mood: model.petMood, size: 17, gaze: model.petGaze, accessories: model.petAccessories,
-                        extras: PetExtras(agents: model.petAgents))
-            }
+        if model.nowPlaying?.isPlaying == true {
+            CompactMusicView(model: model)
         } else {
+            let session = claude.leadingSession
             EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height) {
-                PetFace(mood: claude.mood, size: 17)
+                AgentIcon(agent: session?.agent ?? .claude, size: 20)
             } right: {
-                if model.nowPlaying?.isPlaying == true {
-                    EqualizerView(isPlaying: true, tint: .white).frame(width: 22, height: 17)
+                if claude.isAnyWaiting {
+                    if model.showsPet {
+                        PetView(mood: .attention, size: 17, gaze: model.petGaze, accessories: model.petAccessories)
+                    } else {
+                        Circle().fill(IslandColor.yellow).frame(width: 8, height: 8)
+                    }
                 } else {
-                    AgentStatusGlyph(mood: claude.mood)
+                    HStack(spacing: 6) {
+                        Circle().fill(IslandColor.cyan).frame(width: 7, height: 7)
+                        if let start = session?.startedAt {
+                            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                                Text(formatElapsed(ctx.date.timeIntervalSince(start)))
+                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(.white.opacity(0.9))
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
+                        }
+                    }
                 }
-            }
-        }
-    }
-}
-
-struct AgentStatusGlyph: View {
-    let mood: PetMood
-
-    var body: some View {
-        switch mood {
-        case .attention:
-            Image(systemName: "exclamationmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(.orange)
-        case .happy:
-            Image(systemName: "checkmark").font(.system(size: 12, weight: .heavy)).foregroundStyle(.green)
-        case .working:
-            ThinkingDotsCA()
-        default:
-            EmptyView()
-        }
-    }
-}
-
-/// Three dots pulsing in turn while an agent works.
-struct ThinkingDots: View {
-    @State private var phase = 0
-
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(0..<3, id: \.self) { i in
-                Circle().fill(.white).frame(width: 4, height: 4)
-                    .opacity(phase == i ? 1 : 0.3)
-                    .scaleEffect(phase == i ? 1.15 : 1)
-            }
-        }
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(320))
-                withAnimation(.easeInOut(duration: 0.25)) { phase = (phase + 1) % 3 }
             }
         }
     }
@@ -162,32 +130,20 @@ struct AgentPeekView: View {
     let peek: AgentPeek
 
     var body: some View {
-        EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height) {
-            HStack(spacing: 8) {
-                PetFace(mood: peek.mood, size: 16)
-                Text(peek.project).font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
-            }
-            .padding(.leading, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        AlertEars(model: model) {
+            AgentIcon(agent: peek.agent, size: 20)
         } right: {
-            Group {
-                if peek.mood == .happy {
-                    // Task finished: an animated check instead of the word "готово".
-                    AnimatedCheckmark(size: 20, animated: !Snapshots.active)
-                } else {
-                    // Waiting for you: the matching hollow "!" mark.
-                    AnimatedAttention(size: 20, animated: !Snapshots.active)
-                }
+            if peek.mood == .happy {
+                AnimatedCheckmark(size: 20, animated: !Snapshots.active)
+            } else {
+                PetView(mood: .attention, size: 17)
             }
-            .padding(.trailing, 14)
-            .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 }
 
 /// Hollow success check in the style of macOS Apple Pay: a thin ring draws itself clockwise from
 /// the top, then the check is drawn inside, then the whole mark settles with a small bounce.
-/// Uses the system accent color, like built-in macOS UI.
 struct AnimatedCheckmark: View {
     var size: CGFloat = 20
     var animated = true
@@ -196,7 +152,7 @@ struct AnimatedCheckmark: View {
     @State private var settle: CGFloat = 1
 
     var body: some View {
-        let tint = Color(nsColor: .controlAccentColor)
+        let tint = IslandColor.green
         let line = max(1.5, size * 0.085)
         ZStack {
             Circle()
@@ -223,59 +179,6 @@ struct AnimatedCheckmark: View {
     }
 }
 
-/// Companion of `AnimatedCheckmark` for "waiting for your answer": the ring draws itself, then a "!"
-/// (stem draws, dot pops), then it breathes gently while the notice is shown. System orange,
-/// the color macOS uses for things that need attention.
-struct AnimatedAttention: View {
-    var size: CGFloat = 20
-    var animated = true
-    @State private var ring: CGFloat = 0
-    @State private var stem: CGFloat = 0
-    @State private var dot: CGFloat = 0
-    @State private var breathe = false
-
-    var body: some View {
-        let tint = Color(nsColor: .systemOrange)
-        let line = max(1.5, size * 0.085)
-        ZStack {
-            Circle()
-                .trim(from: 0, to: ring)
-                .stroke(tint, style: StrokeStyle(lineWidth: line, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            VStack(spacing: size * 0.09) {
-                StemShape()
-                    .trim(from: 0, to: stem)
-                    .stroke(tint, style: StrokeStyle(lineWidth: line * 1.15, lineCap: .round))
-                    .frame(width: line * 1.15, height: size * 0.3)
-                Circle()
-                    .fill(tint)
-                    .frame(width: line * 1.4, height: line * 1.4)
-                    .scaleEffect(dot)
-            }
-        }
-        .padding(line / 2)
-        .frame(width: size, height: size)
-        .scaleEffect(breathe ? 1.08 : 1)
-        .onAppear {
-            guard animated else { ring = 1; stem = 1; dot = 1; return }
-            withAnimation(.easeInOut(duration: 0.45)) { ring = 1 }
-            withAnimation(.easeOut(duration: 0.2).delay(0.38)) { stem = 1 }
-            withAnimation(.spring(duration: 0.3, bounce: 0.6).delay(0.55)) { dot = 1 }
-            withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true).delay(0.9)) { breathe = true }
-        }
-    }
-}
-
-/// Vertical line from top to bottom (the "!" stem), drawn top-down.
-struct StemShape: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: r.midX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.midX, y: r.maxY))
-        return p
-    }
-}
-
 /// ✓ drawn as one stroke: short leg down, long leg up.
 struct CheckShape: Shape {
     func path(in r: CGRect) -> Path {
@@ -293,78 +196,92 @@ struct AgentsTab: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var claude: ClaudeMonitor
     @ObservedObject var tracker: DevTaskTracker
+    @ObservedObject private var history = AgentHistoryStore.shared
     @State private var installed = AgentHooks.anyInstalled
 
     var body: some View {
-        Group {
-            if !tracker.tasks.isEmpty {
-                // Developer tasks first (they're what you're waiting for), then Claude sessions.
-                HStack(alignment: .top, spacing: 14) {
-                    faceTile(tracker.running.isEmpty ? claude.mood : .working)
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 2) {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 4) {
+                    filter("Все", nil)
+                    filter("Claude", .claude)
+                    filter("Codex", .codex)
+                    Spacer()
+                    // Without the hooks the list still works, but "работает" and permission requests come late or never.
+                    if !installed {
+                        Button { model.setHovering(false); UserDefaults.standard.set("agents", forKey: "settingsPane"); SettingsWindow.shared.show(model: model) } label: {
+                            Text("Подключить уведомления").font(.system(size: 12)).foregroundStyle(.white.opacity(0.7)).padding(.horizontal, 10).frame(height: 28)
+                        }
+                        .buttonStyle(SoftButtonStyle())
+                    }
+                }
+                let rows = AgentRow.all(history, claude, agent: model.agentFilter)
+                if rows.isEmpty && tracker.tasks.isEmpty {
+                    Text("Запусти Claude Code или Codex, сессии появятся здесь")
+                        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.65))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    list {
+                        if model.agentFilter == nil {
+                            // Builds and tests first: they're what you're waiting for.
                             ForEach(tracker.tasks) { t in DevTaskRow(tracker: tracker, task: t) }
-                            ForEach(claude.sessions) { s in SessionRow(claude: claude, session: s) }
                         }
-                    }
-                }
-            } else if !installed {
-                HStack(spacing: 14) {
-                    faceTile(.sleeping)
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Подключи Claude Code или Codex — остров покажет, что делает агент, и спросит разрешения")
-                            .font(.system(size: 13))
-                            .fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: 8) {
-                            ForEach(CodingAgent.allCases) { agent in
-                                PillButton(title: agent.name) {
-                                    AgentHooks.install(agent)
-                                    installed = AgentHooks.anyInstalled
-                                }
-                            }
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-            } else if claude.sessions.isEmpty {
-                HStack(spacing: 14) {
-                    faceTile(.idle)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Нет активных сессий").font(.system(size: 13))
-                        Text("Запусти Claude Code или Codex — сессии появятся здесь")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                }
-            } else {
-                HStack(alignment: .top, spacing: 14) {
-                    faceTile(claude.mood)
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 2) {
-                            ForEach(claude.sessions) { s in SessionRow(claude: claude, session: s) }
-                        }
+                        ForEach(rows) { AgentRowView(row: $0) }
                     }
                 }
             }
+            .padding([.horizontal, .top], 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .islandCard()
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+            VStack(spacing: 12) {
+                InteractivePet(mood: claude.mood, size: 50) {
+                    model.setHovering(false)   // the island steps back so the pet can climb out of the notch
+                    PetPanelController.shared.open()
+                }
+                .frame(height: 70)
+                Text(petText).font(.system(size: 12)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
+                    .multilineTextAlignment(.center).padding(.horizontal, 12)
+            }
+            .frame(width: 222)
+            .frame(maxHeight: .infinity)
+            .islandCard(IslandColor.petCard)
         }
         .onAppear { installed = AgentHooks.anyInstalled }
     }
 
-    /// The big cat here stays calm whatever the agents do (their state is in the list next to it);
-    /// it only reacts when you interact with it.
-    private func faceTile(_: PetMood) -> some View {
-        InteractivePet(mood: .idle) {
-            model.setHovering(false)   // the island steps back so the pet can climb out of the notch
-            PetPanelController.shared.open()
+    private var petText: String {
+        if claude.isAnyWaiting, let s = claude.leadingSession { return "\(model.agentTitle(s.id) ?? s.project) ждёт тебя" }
+        if claude.isAnyWorking { return "pet думает" }
+        return claude.mood == .happy ? "Готово" : "Запросов нет"
+    }
+
+    @ViewBuilder private func list<C: View>(@ViewBuilder _ rows: () -> C) -> some View {
+        if Snapshots.active {
+            VStack(spacing: 0) { rows(); Spacer(minLength: 0) }
+        } else {
+            ScrollView(.vertical, showsIndicators: false) { VStack(spacing: 0) { rows() }.padding(.bottom, 8) }
         }
-            .frame(width: IslandModel.artworkSize, height: IslandModel.artworkSize)
+    }
+
+    private func filter(_ title: String, _ agent: CodingAgent?) -> some View {
+        let on = model.agentFilter == agent
+        return Button { withAnimation(.easeOut(duration: 0.15)) { model.agentFilter = agent } } label: {
+            Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(on ? 1 : 0.65))
+                .padding(.horizontal, 12).frame(height: 28)
+                .background(.white.opacity(on ? 0.16 : 0), in: Capsule())
+        }
+        .buttonStyle(SoftButtonStyle(corner: 14))
+        .accessibilityAddTraits(on ? [.isSelected] : [])
     }
 }
 
-/// The big cat on the Agents tab: it watches the cursor, enjoys being petted (click), dances when
+/// The big pet on Home and the Agents tab: it watches the cursor, enjoys being petted (click), dances when
 /// petted a few times in a row, and a double click calls the pet assistant (like ⌥⇧Space).
-private struct InteractivePet: View {
+struct InteractivePet: View {
     let mood: PetMood
+    var size: CGFloat = 56
     let summon: () -> Void
     @State private var gaze: CGFloat?
     @State private var reaction: PetMood?
@@ -373,7 +290,7 @@ private struct InteractivePet: View {
 
     var body: some View {
         GeometryReader { geo in
-            PetFace(mood: reaction ?? mood, size: 56, gaze: gaze)
+            PetFace(mood: reaction ?? mood, size: size, gaze: gaze)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .contentShape(Rectangle())
                 .onContinuousHover { phase in
@@ -406,46 +323,5 @@ private struct InteractivePet: View {
             reaction = nil
             strokes = []
         }
-    }
-}
-
-private struct SessionRow: View {
-    @ObservedObject var claude: ClaudeMonitor
-    let session: ClaudeSession
-    @State private var hover = false
-
-    private var mood: PetMood {
-        switch session.status {
-        case .working: return .working
-        case .waiting: return .attention
-        case .done: return .happy
-        case .idle: return session.updatedAt < Date().addingTimeInterval(-5 * 60) ? .sleeping : .idle
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            PetFace(mood: mood, size: 12).frame(width: 22)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
-                    Text(session.project).font(.system(size: 12)).lineLimit(1)
-                    Text(session.agent.name).font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
-                }
-                Text(session.activity).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            }
-            Spacer(minLength: 6)
-            Text(session.updatedAt, style: .relative)
-                .font(.system(size: 10).monospacedDigit())
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-                .frame(maxWidth: 70, alignment: .trailing)
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.white.opacity(hover ? 0.08 : 0)))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
-        .onTapGesture { claude.jump(to: session) }
-        .help("Открыть окно, где запущена сессия")
     }
 }
