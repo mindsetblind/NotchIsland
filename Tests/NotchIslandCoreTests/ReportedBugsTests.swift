@@ -144,4 +144,19 @@ import Testing
         }
         #expect(try kept() == ["bad6", "bad7", "bad8"])
     }
+
+    @MainActor @Test func clearingTheHistoryRemovesItsUnreadableCopiesToo() throws {
+        let dir = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("clip.json")
+        let neighbour = dir.appendingPathComponent("usage.json")
+        try Data("{}".utf8).write(to: neighbour)
+        for clear in [{ (s: ClipboardStore) in s.clearAll() }, { (s: ClipboardStore) in s.fileURL = nil }] {
+            try Data("bad".utf8).write(to: file)
+            let s = ClipboardStore(fileURL: file)
+            s.add("text")
+            clear(s)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["usage.json"])
+        }
+    }
 }

@@ -63,7 +63,7 @@ public final class ClipboardStore: ObservableObject {
     public var fileURL: URL? {
         didSet {
             guard oldValue != fileURL else { return }
-            if let oldValue { try? FileManager.default.removeItem(at: oldValue) }
+            if let oldValue { Self.deleteFiles(of: oldValue) }
             save()
         }
     }
@@ -129,7 +129,12 @@ public final class ClipboardStore: ObservableObject {
     /// Removes everything, pinned included, and deletes the file right away.
     public func clearAll() {
         items.removeAll()
-        if let fileURL { try? FileManager.default.removeItem(at: fileURL) }
+        if let fileURL { Self.deleteFiles(of: fileURL) }
+    }
+
+    /// The history and its unreadable copies: they hold copied text too.
+    private static func deleteFiles(of file: URL) {
+        for url in [file] + setAside(of: file) { try? FileManager.default.removeItem(at: url) }
     }
 
     /// Applies the age and count limits (called on every add and when the policy changes; also call
