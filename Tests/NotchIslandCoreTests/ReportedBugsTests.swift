@@ -186,6 +186,13 @@ import Testing
         #expect(week.tracks.map(\.title) == ["a"])
     }
 
+    @Test func anEndlessTimeInTheLyricsIsSkipped() throws {
+        let l = try #require(SyncedLyrics(lrc: "[00:01]a\n[1e308:02]b\n[00:05]c"))
+        #expect(l.lines.map(\.text) == ["a", "c"])
+        #expect(l.nextChange(after: 2) == 5)
+        #expect(l.nextChange(after: 6) == nil)
+    }
+
     @MainActor @Test func clearingTheHistoryRemovesItsUnreadableCopiesToo() throws {
         let dir = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: dir) }
