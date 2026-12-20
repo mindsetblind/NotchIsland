@@ -22,13 +22,14 @@ enum ShelfTool: String, CaseIterable {
     }
 
     enum Failure: LocalizedError {
-        case unreadable, nothingFound, noSound, noText, tooLong, failed
+        case unreadable, nothingFound, noSound, noText, noNotes, tooLong, failed
         var errorDescription: String? {
             switch self {
             case .unreadable: return "Файл не читается"
             case .nothingFound: return "На фото нет объекта"
             case .noSound: return "В видео нет звука"
             case .noText: return "В файле нет текста"
+            case .noNotes: return "Мелодии не слышно"
             case .tooLong: return "GIF — только до \(Int(ShelfConverter.longestGIF)) секунд"
             case .failed: return "Не получилось"
             }

@@ -40,6 +40,8 @@
 	<string>NotchIsland напоминает о ближайших событиях у выреза. События читаются только на этом Mac.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>NotchIsland напоминает о ближайших событиях у выреза. События читаются только на этом Mac.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>NotchIsland записывает мелодию, которую ты напеваешь, и превращает её в ноты. Запись остаётся на этом Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>NotchIsland принимает фото и файлы с твоего iPhone (Portal) по локальной сети. Ничего не уходит в интернет.</string>
 	<key>SUEnableAutomaticChecks</key>
