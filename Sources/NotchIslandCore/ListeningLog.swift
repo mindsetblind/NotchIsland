@@ -94,7 +94,7 @@ public struct ListeningLog: Codable, Equatable, Sendable {
             let heard = same ? before?.seconds ?? 0 : 0
             let times = Play.times(heard + play.seconds, play.length) - (heard > 0 ? Play.times(heard, play.length) : 0)
             before = (play, heard + play.seconds)
-            guard play.start >= earlier else { continue }
+            guard play.start >= earlier, play.start <= now else { continue }   // the clock may have been set back
             guard play.start >= start else { week.before = (week.before ?? 0) + play.seconds; continue }
             week.seconds += play.seconds
             byDay[calendar.startOfDay(for: play.start), default: 0] += play.seconds

@@ -176,6 +176,16 @@ import Testing
         #expect(log2.week(now: now, calendar: utc).days.suffix(2).map(\.seconds) == [10, 50])
     }
 
+    @Test func playsFromTheFutureDoNotCount() {
+        var log = ListeningLog()
+        log.add(title: "a", artist: "x", length: 200, seconds: 60, at: now.addingTimeInterval(-60), sameAsLast: false, calendar: utc)
+        log.add(title: "b", artist: "y", length: 200, seconds: 60, at: now.addingTimeInterval(86400), sameAsLast: false, calendar: utc)
+        let week = log.week(now: now, calendar: utc)
+        #expect(week.seconds == 60)
+        #expect(week.seconds == week.days.reduce(0) { $0 + $1.seconds })
+        #expect(week.tracks.map(\.title) == ["a"])
+    }
+
     @MainActor @Test func clearingTheHistoryRemovesItsUnreadableCopiesToo() throws {
         let dir = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: dir) }
