@@ -1069,7 +1069,7 @@ struct TrackList: View {
             ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 2) {
                     ForEach(tracks) { track in
-                        TrackRow(track: track,
+                        TrackRow(model: model, track: track,
                                  isCurrent: track.id == currentID,
                                  isPending: track.id == model.skipTargetID && track.id != currentID,
                                  isPlaying: model.nowPlaying?.isPlaying ?? false) { model.play(track) }
@@ -1088,7 +1088,30 @@ struct TrackList: View {
     }
 }
 
+/// Cover of a row of Apple Music's playlist, asked for only when the row stays on screen.
+private struct MusicCover: View {
+    let model: IslandModel
+    let track: PlaylistTrack
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                ArtworkPlaceholder(corner: 6)
+            }
+        }
+        .task(id: track.id) {
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled else { return }
+            image = await model.musicCover(for: track)
+        }
+    }
+}
+
 struct TrackRow: View {
+    let model: IslandModel
     let track: PlaylistTrack
     let isCurrent: Bool
     let isPending: Bool
@@ -1099,10 +1122,16 @@ struct TrackRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                AsyncImage(url: track.imageURL) { image in
-                    image.resizable().aspectRatio(contentMode: .fill)
-                } placeholder: {
-                    ArtworkPlaceholder(corner: 6)
+                Group {
+                    if track.uri.hasPrefix("music:") {
+                        MusicCover(model: model, track: track)
+                    } else {
+                        AsyncImage(url: track.imageURL) { image in
+                            image.resizable().aspectRatio(contentMode: .fill)
+                        } placeholder: {
+                            ArtworkPlaceholder(corner: 6)
+                        }
+                    }
                 }
                 .frame(width: 32, height: 32)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))

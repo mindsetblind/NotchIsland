@@ -95,6 +95,7 @@ final class MediaService: @unchecked Sendable {
         } else {
             guard let s = NSAppleScript(source: source) else { return (nil, -1) }
             s.compileAndReturnError(nil)
+            if compiled.count > 60 { compiled.removeAll() }   // scripts with a position or an ID inside pile up
             compiled[source] = s
             script = s
         }
@@ -119,8 +120,13 @@ final class MediaService: @unchecked Sendable {
     with timeout of 3 seconds
     tell application "Music"
         if player state is stopped then return {"stopped"}
-        set t to current track
-        return {player state as string, name of t, artist of t, album of t, duration of t, player position, "", (database ID of t) as string, shuffle enabled, sound volume}
+        try
+            set t to current track
+            return {player state as string, name of t, artist of t, album of t, duration of t, player position, "", (database ID of t) as string, shuffle enabled, sound volume}
+        on error number -1728
+            -- A streamed track that isn't in the library: the system knows its title (see BrowserMedia.musicTrack).
+            return {player state as string, "", "", "", 0, player position, "", "", shuffle enabled, sound volume}
+        end try
     end tell
     end timeout
     """
@@ -173,7 +179,7 @@ final class MediaService: @unchecked Sendable {
         }
         guard let d = result, d.numberOfItems >= 1, let state = d.atIndex(1)?.stringValue else { return (nil, .failed) }
         guard state != "stopped", d.numberOfItems >= 7 else { return (nil, .ok) }
-        return (NowPlaying(
+        var np = NowPlaying(
             source: source,
             title: d.atIndex(2)?.stringValue ?? "",
             artist: d.atIndex(3)?.stringValue ?? "",
@@ -189,7 +195,12 @@ final class MediaService: @unchecked Sendable {
             isShuffling: d.numberOfItems >= 9 ? d.atIndex(9)?.booleanValue ?? false : false,
             volume: d.numberOfItems >= 10 ? d.atIndex(10).map { Int($0.int32Value) } : nil,
             fetchedAt: Date()
-        ), .ok)
+        )
+        if source == .music, np.title.isEmpty {
+            guard let track = browser.musicTrack else { return (nil, .ok) }
+            (np.title, np.artist, np.album, np.duration) = (track.title, track.artist, track.album, track.duration)
+        }
+        return (np, .ok)
     }
 
     func send(_ command: MediaCommand, to source: MediaSource) {
@@ -226,8 +237,9 @@ final class MediaService: @unchecked Sendable {
     // MARK: Apple Music playlist
 
     /// Tracks of the playlist Music is playing from (call off the main thread; runs on the AppleScript queue).
-    func musicContext(limit: Int = 1000) -> PlaybackContext? {
+    func musicContext(limit: Int = 5000) -> PlaybackContext? {
         let source = """
+        with timeout of 10 seconds
         tell application "Music"
             set p to current playlist
             set total to count of tracks of p
@@ -236,6 +248,7 @@ final class MediaService: @unchecked Sendable {
             if b > \(limit) then set b to \(limit)
             return {name of p, name of tracks 1 thru b of p, artist of tracks 1 thru b of p, duration of tracks 1 thru b of p, database ID of tracks 1 thru b of p}
         end tell
+        end timeout
         """
         guard let d = run(source), d.numberOfItems >= 5,
               let names = d.atIndex(2), let artists = d.atIndex(3),
@@ -258,6 +271,33 @@ final class MediaService: @unchecked Sendable {
         runAsync("tell application \"Music\" to play (first track of current playlist whose database ID is \(id))")
     }
 
+    /// Small cover of a track in the playing playlist (Music keeps covers itself and gives no links to them).
+    func musicCover(uri: String) async -> NSImage? {
+        guard let id = Int(uri.dropFirst("music:".count)) else { return nil }
+        return await withCheckedContinuation { cont in
+            queue.async {
+                if let known = self.covers.value(for: id) { return cont.resume(returning: known) }
+                let data = self.execute("""
+                with timeout of 3 seconds
+                tell application "Music" to return raw data of artwork 1 of (first track of current playlist whose database ID is \(id))
+                end timeout
+                """).result?.data
+                let image = data.flatMap(Self.thumbnail)
+                if let image { self.covers.set(image, for: id) }
+                cont.resume(returning: image)
+            }
+        }
+    }
+    private var covers = LRUCache<Int, NSImage>(capacity: 300)   // only on `queue`
+
+    private static func thumbnail(_ data: Data) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 96,
+              ] as CFDictionary) else { return nil }
+        return NSImage(cgImage: image, size: .zero)
+    }
+
     /// Apple Music's heart (a star in newer versions) for the current track.
     func musicLiked() async -> Bool? {
         await withCheckedContinuation { cont in
@@ -265,7 +305,16 @@ final class MediaService: @unchecked Sendable {
         }
     }
 
-    func setMusicLiked(_ on: Bool) { runAsync("tell application \"Music\" to set favorited of current track to \(on)") }
+    /// False if Music refused (a streamed track that isn't in the library).
+    func setMusicLiked(_ on: Bool) async -> Bool {
+        await withCheckedContinuation { cont in
+            queue.async {
+                let error = self.execute("tell application \"Music\" to set favorited of current track to \(on)").error
+                if let error { debugLog("like failed in Music: \(error)") }
+                cont.resume(returning: error == nil)
+            }
+        }
+    }
 
     func setShuffle(_ on: Bool, for source: MediaSource) {
         guard source.usesAppleScript else { return }
@@ -332,15 +381,30 @@ final class MediaService: @unchecked Sendable {
                 DispatchQueue.main.async { completion(image) }
             }.resume()
         case .music:
-            queue.async {
-                let d = self.run("""
-                tell application "Music"
-                    if (count of artworks of current track) > 0 then return raw data of artwork 1 of current track
-                end tell
-                """)
-                let image = d.flatMap { NSImage(data: $0.data) }
-                DispatchQueue.main.async { completion(image) }
+            loadMusicArtwork(title: np.title, attempts: 4, completion)
+        }
+    }
+
+    /// A streamed track's cover arrives a moment after the track itself: ask Music, then the system, then again.
+    private func loadMusicArtwork(title: String, attempts: Int, _ completion: @escaping @Sendable (NSImage?) -> Void) {
+        queue.async {
+            let d = self.run("""
+            with timeout of 3 seconds
+            tell application "Music" to return {name of current track, raw data of artwork 1 of current track}
+            end timeout
+            """)
+            var image: NSImage?
+            if let d, d.atIndex(1)?.stringValue == title { image = d.atIndex(2).flatMap { NSImage(data: $0.data) } }
+            if image == nil, let track = self.browser.musicTrack, track.title == title {
+                image = self.browser.artwork(for: track.artworkID)
             }
+            if image == nil, attempts > 1 {
+                self.queue.asyncAfter(deadline: .now() + 1) {
+                    self.loadMusicArtwork(title: title, attempts: attempts - 1, completion)
+                }
+                return
+            }
+            DispatchQueue.main.async { completion(image) }
         }
     }
 }

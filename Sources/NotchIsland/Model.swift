@@ -436,7 +436,10 @@ final class IslandModel: ObservableObject {
         guard let np = nowPlaying, np.source != .youtube else { return }
         let on = !(liked ?? false)
         if np.source == .music {
-            media.setMusicLiked(on)
+            let key = np.trackKey
+            Task { @MainActor in
+                if await !media.setMusicLiked(on), nowPlaying?.trackKey == key { liked = !on }
+            }
         } else {
             guard spotifyHasClientID else { return SpotifySettings.askClientID(model: self) }
             // Saving to the library needs a permission older logins don't have.
@@ -976,7 +979,7 @@ final class IslandModel: ObservableObject {
             media.loadArtwork(for: np) { [weak self] image in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    if let image { self.artworkCache.set(image, for: key) } else { self.artworkFailures.failed(key, now: Date()) }
+                    if let image { self.artworkCache.set(image, for: key) } else if self.artworkKey == key { self.artworkFailures.failed(key, now: Date()) }
                     // Setting the same value would still publish a change and re-render the island.
                     guard self.artworkKey == key, image != nil || self.artwork != nil else { return }
                     withAnimation(.easeInOut(duration: 0.25)) { self.artwork = image }
@@ -1037,6 +1040,8 @@ final class IslandModel: ObservableObject {
         guard let name = name?.lowercased(), !name.isEmpty else { return nil }
         return tracks.firstIndex { $0.name.lowercased() == name }
     }
+
+    func musicCover(for track: PlaylistTrack) async -> NSImage? { await media.musicCover(uri: track.uri) }
 
     func togglePlaylist() {
         if !showPlaylist { Usage.track(.playlistOpened) }

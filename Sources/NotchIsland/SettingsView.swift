@@ -346,6 +346,19 @@ private struct MusicSettings: View {
                 SettingsHeader("Spotify", info: "1. На developer.spotify.com создай приложение.\n2. Redirect URI в его настройках: \(SpotifyWeb.redirectURI)\n3. Скопируй Client ID сюда и войди.\n\nОбложка, пауза и перемотка работают и без входа.")
             }
             SettingsSection {
+                if model.mediaProblem == .denied(.music) {
+                    HStack {
+                        Text("Нет доступа к «Музыке»").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Разрешить…") { model.openAutomationSettings() }
+                    }
+                } else {
+                    DoneLabel("Вход не нужен")
+                }
+            } header: {
+                SettingsHeader("Apple Music", info: "Остров управляет приложением «Музыка»: обложка, перемотка, громкость, перемешивание, «Нравится», плейлист и текст песни.\n\nУ радио и треков не из медиатеки «Музыка» не отдаёт плейлист и может не принять «Нравится».")
+            }
+            SettingsSection {
                 Toggle("Текст песни", isOn: $settings.showLyrics)
                 Toggle("Играет что-то одно", isOn: $settings.onePlayerAtATime)
                 HStack(spacing: 10) {
