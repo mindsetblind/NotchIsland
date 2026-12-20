@@ -13,6 +13,7 @@ final class FloatingPlayer {
     }
 
     private var panel: NSPanel?
+    private var moveObserver: Any?
     private weak var model: IslandModel?
     private(set) var size: Size = Size(rawValue: UserDefaults.standard.string(forKey: "floatingPlayerSize") ?? "") ?? .mini
 
@@ -20,7 +21,12 @@ final class FloatingPlayer {
 
     func open(model: IslandModel) {
         self.model = model
-        if panel == nil { panel = Self.makePanel() }
+        if panel == nil {
+            panel = Self.makePanel()
+            moveObserver = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.savePosition() }
+            }
+        }
         guard let panel else { return }
         show(in: panel)
         let s = size.size
@@ -39,6 +45,8 @@ final class FloatingPlayer {
     func close() {
         guard let panel else { return }
         savePosition()
+        moveObserver.map(NotificationCenter.default.removeObserver)
+        moveObserver = nil
         self.panel = nil
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.15; panel.animator().alphaValue = 0 }, completionHandler: {
             MainActor.assumeIsolated { panel.orderOut(nil); panel.contentView = nil }
@@ -71,17 +79,47 @@ final class FloatingPlayer {
     }
 
     private static func makePanel() -> NSPanel {
-        let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let p = DraggablePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isFloatingPanel = true
         p.level = .floating
         p.hidesOnDeactivate = false
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = true
-        p.isMovableByWindowBackground = true
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         return p
+    }
+}
+
+/// Moves by any point, buttons included: SwiftUI takes every click, so the system's own
+/// "movable by background" never starts. Only the progress bar keeps its drag for seeking.
+private final class DraggablePanel: NSPanel {
+    private var down: NSEvent?
+    private static let seekHeight: CGFloat = 40
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            let seeks = FloatingPlayer.shared.size == .cover && event.locationInWindow.y < Self.seekHeight
+            down = seeks ? nil : event
+        case .leftMouseUp:
+            down = nil
+        case .leftMouseDragged:
+            guard let start = down else { break }
+            let a = start.locationInWindow, b = event.locationInWindow
+            guard hypot(a.x - b.x, a.y - b.y) > 4 else { return }
+            down = nil
+            // Let go of the button under the pointer without pressing it: the release lands far away.
+            if let up = NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: -9999, y: -9999), modifierFlags: [], timestamp: event.timestamp,
+                                           windowNumber: windowNumber, context: nil, eventNumber: start.eventNumber, clickCount: 1, pressure: 0) {
+                super.sendEvent(up)
+            }
+            performDrag(with: start)
+            return
+        default: break
+        }
+        super.sendEvent(event)
     }
 }
 
