@@ -1,0 +1,32 @@
+import Foundation
+import Testing
+@testable import NotchIslandCore
+
+/// Bugs from the review of 1.9 (2026-12-20), each with the data that used to trigger it.
+@Suite struct ReportedBugsTests {
+    private let now = ISO8601DateFormatter().date(from: "2026-12-18T20:00:00Z")!
+    private var utc: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+
+    private func temporaryFolder() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+    @Test func resultsWithTheSameNameAllSurvive() async throws {
+        let dir = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let base = dir.appendingPathComponent("test")
+        let urls = try await withThrowingTaskGroup(of: URL.self) { group in
+            for i in 0..<40 {
+                group.addTask {
+                    let made = dir.appendingPathComponent(".made-\(i)")
+                    try Data("\(i)".utf8).write(to: made)
+                    return try FreeName.place(made, as: base, "txt")
+                }
+            }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+        #expect(Set(urls).count == 40)
+        #expect(Set(try urls.map { try String(contentsOf: $0, encoding: .utf8) }).count == 40)
+    }
+}
