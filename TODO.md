@@ -42,15 +42,15 @@
   Проверка `"Library"` чувствительна к регистру, а APFS нет: `~/library/...` проходит. Симлинки внутри домашней папки не раскрываются, через них можно выйти за её пределы.
   Исправление: сравнение без учёта регистра; раскрывать симлинки у существующей части пути перед проверкой. Добавить тесты.
 
-- [ ] **Текст о Groq не совпадает с поведением** — `Sources/NotchIsland/PetFastBrain.swift:241`, `:367`.
+- [x] **Текст о Groq не совпадает с поведением** — `Sources/NotchIsland/PetFastBrain.swift:241`, `:367`. Помощник удалён.
   В настройках сказано, что уходят «запрос и имена файлов», но `read_file` и поиск по содержимому отправляют и содержимое файлов.
   Исправление: поправить текст; возможно, сделать чтение содержимого отдельным переключателем.
 
-- [ ] **«Звук никуда не отправляется» не всегда правда** — `Sources/NotchIsland/PetVoice.swift:47`, `Info.plist` (`NSMicrophoneUsageDescription`).
+- [x] **«Звук никуда не отправляется» не всегда правда** — `Sources/NotchIsland/PetVoice.swift:47`, `Info.plist` (`NSMicrophoneUsageDescription`). Помощник удалён.
   Если распознавание на устройстве недоступно, речь молча уходит на серверы Apple.
   Исправление: при `!supportsOnDeviceRecognition` отказывать (`Failure.unavailable`) или явно предупреждать.
 
-- [ ] **План питомца выполняется на главном потоке** — `Sources/NotchIsland/PetAssistant.swift:599`.
+- [x] **План питомца выполняется на главном потоке** — `Sources/NotchIsland/PetAssistant.swift:599`. Помощник удалён.
   Копирование и zip больших папок подвешивают интерфейс.
   Исправление: вынести `executor.run` в фон, показать прогресс.
 
@@ -101,13 +101,13 @@
 ### Мелочи
 
 - [ ] Надпись «Удерживай Esc 2 секунды» при `escHoldSeconds = 1` — `Sources/NotchIsland/CleaningMode.swift:14`, `:192`.
-- [ ] `PetPlan.classify` считает любую ошибку со словом «oauth» отсутствием входа — `Sources/NotchIslandCore/PetFiles.swift:116`.
+- [x] `PetPlan.classify` считает любую ошибку со словом «oauth» отсутствием входа — `Sources/NotchIslandCore/PetFiles.swift:116`. Помощник удалён.
 - [ ] Любой новый файл в Загрузках объявляется «загружено», включая созданные вручную папки — `Sources/NotchIsland/SystemActivities.swift:108`.
-- [ ] `AppSettings` читается из фоновых потоков (`petModel` в `prewarm`) без изоляции — `Sources/NotchIsland/PetAssistant.swift:100`.
-- [ ] `showPlaying` может закрыть панель раньше времени, если за паузу началось новое воспроизведение — `Sources/NotchIsland/PetAssistant.swift:476`.
+- [x] `AppSettings` читается из фоновых потоков (`petModel` в `prewarm`) без изоляции — `Sources/NotchIsland/PetAssistant.swift:100`. Помощник удалён.
+- [x] `showPlaying` может закрыть панель раньше времени, если за паузу началось новое воспроизведение — `Sources/NotchIsland/PetAssistant.swift:476`. Помощник удалён.
 - [ ] `hookCommand` ломается на пути с одинарной кавычкой; после переноса приложения хуки молча указывают на старый путь — `Sources/NotchIsland/ClaudeHooks.swift:11`.
 - [ ] `BluetoothPager` может быть освобождён до позднего колбэка IOBluetooth; `closeConnection()` вызывается не с главного потока — `Sources/NotchIsland/SpeakerLink.swift:169`, `:245`.
-- [ ] `NSAppleScript` для Finder запускается на произвольной фоновой очереди — `Sources/NotchIsland/PetAssistant.swift:246`.
+- [x] `NSAppleScript` для Finder запускается на произвольной фоновой очереди — `Sources/NotchIsland/PetAssistant.swift:246`. Помощник удалён.
 - [ ] Заметки релиза вставляются в CDATA без экранирования — `release.sh:43`.
 
 ### Оптимизация

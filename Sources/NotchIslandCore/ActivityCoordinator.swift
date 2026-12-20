@@ -7,8 +7,6 @@ public enum ActivityKind: String, CaseIterable, Codable, Sendable {
     case agent, developer, music
     // Short alerts.
     case battery, device, color, clipboard, download, calendar, disk
-    /// The pet offering help on its own (tidy Downloads…).
-    case pet
     /// A file flew in from an iPhone (Portal).
     case portal
     /// Polygon (the planner): a task got done, an event from its schedule starts soon.
@@ -26,7 +24,6 @@ public enum ActivityKind: String, CaseIterable, Codable, Sendable {
         case .device: return 50
         case .disk: return 45
         case .download: return 40
-        case .pet: return 35
         case .color, .clipboard: return 30
         case .music: return 10
         }

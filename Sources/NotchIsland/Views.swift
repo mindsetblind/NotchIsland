@@ -304,14 +304,6 @@ struct ExpandedView: View {
                 HStack(spacing: 2) {
                     Spacer()
                     if model.selectedTab == .clipboard, model.settings.clipboardEnabled { ClipboardHeaderButtons(model: model) }
-                    if model.settings.petHotKeyEnabled {
-                        Button { model.setHovering(false); PetPanelController.shared.open() } label: {
-                            Text("pet · ⌥⇧Space").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
-                                .padding(.horizontal, 8).frame(height: 24).contentShape(Rectangle())
-                        }
-                        .buttonStyle(SoftButtonStyle(corner: 8))
-                        .help("Позвать pet")
-                    }
                     IconButton(systemName: "gearshape", size: 12) { model.openSettings() }
                         .foregroundStyle(.white.opacity(0.6))
                         .help("Настройки")

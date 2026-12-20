@@ -598,7 +598,7 @@ private struct CatSkinPreview: View {
     }
 }
 
-/// Everything about the pet: its look, its behaviour, and the assistant.
+/// Everything about the pet: its look and its behaviour.
 private struct PetSettings: View {
     @ObservedObject private var settings = AppSettings.shared
 
@@ -623,14 +623,6 @@ private struct PetSettings: View {
             } header: {
                 SettingsHeader("Вид", info: "Pet следит за курсором, танцует под музыку и засыпает, если долго не трогать Mac. Пока работает Claude или Codex, «Глаза» превращаются в его знак, а когда агент ждёт ответа, pet смотрит на тебя.")
             }
-            SettingsSection {
-                Toggle("Вызывать по ⌥⇧Space", isOn: $settings.petHotKeyEnabled)
-                Toggle("Голос: удерживай ⌥⇧Space и говори", isOn: $settings.petVoice)
-                Toggle("Сам предлагает разобрать файлы", isOn: $settings.petSuggestions)
-            } header: {
-                SettingsHeader("Помощник", info: "Pet находит, раскладывает, переименовывает и сжимает файлы, включает музыку в Spotify по просьбе. Сначала показывает план, сделанное можно отменить. Работает только в домашней папке, кроме ~/Library и скрытых файлов.\n\n«Сам предлагает»: не чаще раза в 3 часа смотрит на Загрузки и Рабочий стол и без твоего согласия ничего не делает.")
-            }
-            SettingsSection { PetBrainSettings() } header: { SettingsHeader("Чем думает") }
         }
     }
 }

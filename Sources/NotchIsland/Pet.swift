@@ -15,9 +15,9 @@ enum PetMood: Equatable {
     case scared      // battery almost empty: shrinks and trembles
     case sad         // a device left, a build failed: droopy ears and eyes
     case waking      // the Mac woke up: a yawn and a stretch
-    case listening   // the assistant hears you speak
-    case thinking    // the assistant is working out a plan
-    case presenting  // the assistant has a plan to show
+    case listening   // unused for now: listening to speech
+    case thinking    // working something out
+    case presenting  // unused for now: has something to show
     case failed      // a build failed: a glitch, then sad
 
     /// The cat has no animations of its own for the newer moods.

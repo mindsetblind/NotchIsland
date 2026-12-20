@@ -109,13 +109,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// ⌃⌥V: clipboard history search (opt-in, see Settings).
     private var clipboardKey: HotKey?
     private var clipboardKeyObserver: Any?
-    /// ⌥⇧Space: the pet climbs out of the notch to help with files.
-    private var petKey: HotKey?
-    private var petKeyObserver: Any?
-    /// Push-to-talk: held longer than this → the pet listens; a quick tap opens/closes it.
-    private var petHold: DispatchWorkItem?
-    private var petTalking = false
-    private var petKeyDown = false
     /// Space = play/pause, but only while the pointer is on the open island's Home tab.
     private var spaceKey: HotKey?
     private var pointerOnIsland = false { didSet { if pointerOnIsland != oldValue { updateSpaceKey() } } }
@@ -196,21 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         DeskWidgetController.shared.start(model: model)
-        PetPanelController.shared.placement = { [weak self] in
-            guard let self, let screen = self.screen else { return nil }
-            return (screen, self.model.notchSize)
-        }
-        petKeyObserver = AppSettings.shared.$petHotKeyEnabled.sink { [weak self] enabled in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.petKey = enabled
-                    ? HotKey(keyCode: kVK_Space, modifiers: optionKey | shiftKey,
-                             onRelease: { [weak self] in MainActor.assumeIsolated { self?.petKeyReleased() } }) { [weak self] in
-                        MainActor.assumeIsolated { self?.petKeyPressed() }
-                    }
-                    : nil
-            }
-        }
+        PortalEffectController.shared.islandScreen = { [weak self] in self?.screen }
         model.islandScreenRect = { [weak self] in
             guard let info = self?.screenInfo, let model = self?.model else { return nil }
             return ScreenPlacement.islandRect(size: model.notchSize, padding: 0, on: info)
@@ -331,35 +310,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: Pet hot key
-
-    private func petKeyPressed() {
-        guard !petKeyDown else { return }   // key repeat
-        petKeyDown = true
-        model.setHovering(false)
-        guard AppSettings.shared.petVoice else { return PetPanelController.shared.toggle() }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.petKeyDown else { return }
-            self.petTalking = true
-            if !PetPanelController.shared.isOpen { PetPanelController.shared.open() }
-            PetAssistant.shared.startListening()
-        }
-        petHold = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
-    }
-
-    private func petKeyReleased() {
-        petKeyDown = false
-        petHold?.cancel()
-        guard AppSettings.shared.petVoice else { return }
-        if petTalking {
-            petTalking = false
-            PetAssistant.shared.stopListening()
-        } else {
-            PetPanelController.shared.toggle()
-        }
-    }
-
     /// Registered only while it's needed, so everywhere else Space keeps working as usual.
     private func updateSpaceKey() {
         // A hot key is system-wide: opened from the keyboard, the island must leave Space to whoever is typing.
@@ -385,11 +335,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// "Экран с курсором": the collapsed island hops to the display the pointer moved to. Never while
-    /// it's open, a file is being dragged or the pet is out — those stay where they started.
+    /// it's open, or a file is being dragged — those stay where they started.
     private func followMouseToAnotherDisplay(_ mouse: NSPoint) {
         guard AppSettings.shared.islandScreen == .mouse, let info = screenInfo,
               !ScreenPlacement.contains(info.frame, mouse),
-              !model.isExpanded, !model.fileDragActive, !PetPanelController.shared.isOpen else { return }
+              !model.isExpanded, !model.fileDragActive else { return }
         layoutPanel()
     }
 
@@ -454,8 +404,6 @@ MainActor.assumeIsolated {
     PetCapture.runIfRequested()
     IcosaPetScene.captureSheetIfRequested()
     CheckCapture.runIfRequested()
-    PetPanelCapture.runIfRequested()
-    PetAskBench.runIfRequested()
     SearchCapture.runIfRequested()
     PortalCapture.runIfRequested()
     TabsCapture.runIfRequested()

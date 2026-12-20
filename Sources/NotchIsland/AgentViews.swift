@@ -232,10 +232,7 @@ struct AgentsTab: View {
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
 
             VStack(spacing: 12) {
-                InteractivePet(mood: claude.mood, size: 50, workers: claude.workingAgents) {
-                    model.setHovering(false)   // the island steps back so the pet can climb out of the notch
-                    PetPanelController.shared.open()
-                }
+                InteractivePet(mood: claude.mood, size: 50, workers: claude.workingAgents)
                 .frame(height: 70)
                 Text(petText).font(.system(size: 12)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
                     .multilineTextAlignment(.center).padding(.horizontal, 12)
@@ -273,13 +270,12 @@ struct AgentsTab: View {
     }
 }
 
-/// The big pet on Home and the Agents tab: it watches the cursor, enjoys being petted (click), dances when
-/// petted a few times in a row, and a double click calls the pet assistant (like ⌥⇧Space).
+/// The big pet on Home and the Agents tab: it watches the cursor, enjoys being petted (click) and dances
+/// when petted a few times in a row.
 struct InteractivePet: View {
     let mood: PetMood
     var size: CGFloat = 56
     var workers: [CodingAgent] = []
-    let summon: () -> Void
     @State private var gaze: CGFloat?
     @State private var reaction: PetMood?
     @State private var strokes: [Date] = []
@@ -299,11 +295,10 @@ struct InteractivePet: View {
                         gaze = nil
                     }
                 }
-                .onTapGesture(count: 2) { summon() }
                 .onTapGesture { pet() }
-                .help("Погладь пета · двойной клик — позвать его (⌥⇧Space)")
+                .help("Погладь пета")
                 .accessibilityLabel("Пет")
-                .accessibilityHint("Нажми, чтобы погладить; двойное нажатие зовёт помощника")
+                .accessibilityHint("Нажми, чтобы погладить")
         }
     }
 

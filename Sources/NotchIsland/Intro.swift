@@ -140,7 +140,6 @@ private struct Basics: View {
 
     var body: some View {
         IntroRow(icon: "cursorarrow.click", title: "Нажми на вырез или ⌥Space", text: "Откроется остров: музыка, полка, буфер, агенты, инструменты") {}
-        IntroRow(icon: "eyes", title: "⌥⇧Space — позвать pet", text: "Найдёт и разложит файлы, включит музыку. Чем ему думать, выбери в Настройках → Pet") {}
         IntroRow(icon: "tray.and.arrow.down", title: "Тащи файл к вырезу", text: "Подержу на полке или отправлю по AirDrop") {}
         IntroRow(icon: "gearshape", title: "Правый клик по острову", text: "Там настройки и выход") {}
         Toggle("Запускать при входе в систему", isOn: $launchAtLogin)
@@ -210,7 +209,6 @@ private struct Permissions: View {
     var body: some View {
         IntroRow(icon: "music.note", title: "Spotify и Музыка", text: "Показать трек, поставить на паузу, перемотать") {}
         IntroRow(icon: "airpodspro", title: "Bluetooth", text: "Заметить, что подключились AirPods") {}
-        IntroRow(icon: "mic", title: "Микрофон и распознавание речи", text: "Только пока держишь ⌥⇧Space и говоришь с pet") {}
         IntroRow(icon: "menubar.rectangle", title: "Универсальный доступ", text: "Видеть, где кончается меню приложения, и не закрывать его. Можно пропустить") {
             if hasAccess { DoneLabel("Есть") } else { Button("Разрешить…") { MenuBarWatcher.shared.askForAccess() } }
         }

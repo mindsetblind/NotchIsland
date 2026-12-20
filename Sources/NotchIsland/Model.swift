@@ -163,14 +163,6 @@ final class IslandModel: ObservableObject {
         spotifyLoggedIn = spotify.isLoggedIn && !spotify.needsReauth
         spotifyHasClientID = spotify.clientID != nil
         speakerObserver = SpeakerLink.shared.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
-        petAssistantObserver = petAssistant.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
-        petAssistant.music = PetMusicPlayer(
-            search: { [weak self] music in try await self?.petPlay(music) ?? "" },
-            sources: { [weak self] in await self?.petMusicSources() ?? [] },
-            tracks: { [weak self] source in try await self?.spotify.tracks(of: source) ?? [] },
-            play: { [weak self] source, track in try await self?.petPlay(source, track: track) ?? "" },
-            quickPlay: { [weak self] name, type in try await self?.petQuickPlay(name, type: type) },
-            control: { [weak self] command in self?.petControl(command) ?? "" })
         // Claude Code sends an event for every tool call; the island itself only cares whether agents
         // work, wait or are done (and about permission cards). Re-render only when that changes —
         // the Agents tab observes the monitor directly for the details.
@@ -470,8 +462,7 @@ final class IslandModel: ObservableObject {
     private var reaction: (mood: PetMood, from: Date, until: Date)?
     private var lastPetMood: PetMood?
 
-    /// While the pet is out helping (⌥⇧Space), its spot right of the notch stays empty.
-    var showsPet: Bool { settings.petAlwaysVisible && !petAssistant.isOpen }
+    var showsPet: Bool { settings.petAlwaysVisible }
 
     /// Room the active app's menus leave left of the notch (see MenuBarWatcher).
     @Published private(set) var menuRoom = CGFloat.infinity
@@ -483,11 +474,8 @@ final class IslandModel: ObservableObject {
     /// Horizontal offset of the island from the notch centre: at rest the pet only needs the right ear,
     /// and a long menu pushes the rest of the island that way too.
     var islandShift: CGFloat { ears(for: state).shift }
-    let petAssistant = PetAssistant.shared
-    private var petAssistantObserver: Any?
 
     var petMood: PetMood {
-        if let mood = petAssistant.earMood { return mood }
         // Shelf story: mouth open while a file is dragged, chewing when it lands, full cheeks while it sits there.
         if fileDragActive { return .hungry }
         if Date() < munchUntil { return .munching }
@@ -591,7 +579,6 @@ final class IslandModel: ObservableObject {
         startEventServer()
         loadShelf()
         watchPlayers()
-        PetProactive.shared.start(model: self)
         devices.onEvent = { [weak self] event in self?.showDevicePeek(event) }
         devices.start()
         refreshMedia()
@@ -753,15 +740,6 @@ final class IslandModel: ObservableObject {
     /// Click on the collapsed island. While an alert is shown, open the tab it belongs to
     /// (like tapping a live activity on iPhone); otherwise keep the tab the user left.
     func openFromClick() {
-        // The pet's own offer: open the pet with the request instead of the island.
-        if let alert = activities.shownAlert, case .notice(let n) = alert.payload, let request = n.petRequest {
-            Usage.track(.petOfferAccepted)
-            withAnimation(Self.spring) { activities.dismiss(alert.id) }
-            setHoverHint(false)
-            PetPanelController.shared.open()
-            petAssistant.ask(request)
-            return
-        }
         // A file that just flew in: open it.
         if let alert = activities.shownAlert, case .notice(let n) = alert.payload, let file = n.file {
             withAnimation(Self.spring) { activities.dismiss(alert.id) }
@@ -1112,114 +1090,6 @@ final class IslandModel: ObservableObject {
                 }
             }
         }
-    }
-
-    /// Pet: "включи …". Finds it through the Web API and starts it in the Spotify app.
-    func petPlay(_ music: PetMusic) async throws -> String {
-        guard spotifyLoggedIn else {
-            // Without a Spotify login there is no search API: at least open Spotify's own search.
-            let q = music.query.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
-            if let url = URL(string: "spotify:search:\(q)") { NSWorkspace.shared.open(url) }
-            return "Открыл поиск в Spotify. Чтобы я включал музыку сам, подключи Spotify в настройках NotchIsland."
-        }
-        guard let hit = try await spotify.search(music.query, type: music.type.rawValue) else {
-            throw PetMusicError("В Spotify ничего не нашлось по «\(music.query)»")
-        }
-        guard await spotifyStart(hit.uri) else {
-            throw PetMusicError("Нашёл «\(hit.title)», но Spotify не начал играть")
-        }
-        try? await Task.sleep(for: .milliseconds(400))
-        refreshMedia()
-        return hit.subtitle.isEmpty ? hit.title : "\(hit.title) — \(hit.subtitle)"
-    }
-
-    /// Starts something in Spotify without bringing it to the front: Web API first (silent, Premium),
-    /// AppleScript as a fallback — after which Spotify is hidden and your app gets focus back.
-    private func spotifyStart(_ uri: String, context: String? = nil) async -> Bool {
-        guard await media.launchSpotifyHidden() else { return false }
-        if spotifyLoggedIn {
-            do {
-                if uri.hasPrefix("spotify:track:") || uri.hasPrefix("spotify:episode:") {
-                    try await spotify.play(trackURI: uri, contextURI: context)
-                } else {
-                    try await spotify.play(contextURI: uri)
-                }
-                return true
-            } catch {
-                debugLog("pet: web play failed (\(error.localizedDescription)) → AppleScript")
-            }
-        }
-        let front = NSWorkspace.shared.frontmostApplication
-        let ok = await media.playSpotifyScript(uri: uri, context: context)
-        if front?.bundleIdentifier != MediaSource.spotify.bundleID {
-            try? await Task.sleep(for: .milliseconds(300))
-            NSRunningApplication.runningApplications(withBundleIdentifier: MediaSource.spotify.bundleID).first?.hide()
-            front?.activate()
-        }
-        return ok
-    }
-
-    /// "включи <name>": a playlist/album of yours with that name, else the best Spotify match.
-    func petQuickPlay(_ name: String, type: PetMusic.Kind?) async throws -> String? {
-        guard spotifyLoggedIn else { return nil }   // no search without a login: let Claude handle it
-        let wanted = SpotifyWeb.normalized(name)
-        if type == nil || type == .playlist || type == .album {
-            let library = await petMusicSources()
-            let match = library.first { SpotifyWeb.normalized($0.name) == wanted }
-                ?? (wanted.count >= 4 ? library.first { SpotifyWeb.normalized($0.name).hasPrefix(wanted) } : nil)
-            if let match { return try await petPlay(match, track: nil) }
-        }
-        let found: SpotifyWeb.SearchHit?
-        if let type { found = try await spotify.search(name, type: type.rawValue) } else { found = try await spotify.searchBest(name) }
-        guard let found, !found.uri.isEmpty else { return nil }
-        guard await spotifyStart(found.uri) else { throw PetMusicError("Нашёл «\(found.title)», но Spotify не начал играть") }
-        try? await Task.sleep(for: .milliseconds(400))
-        refreshMedia()
-        return found.subtitle.isEmpty ? found.title : "\(found.title) — \(found.subtitle)"
-    }
-
-    func petControl(_ command: PetQuickIntent.Media) -> String {
-        let playing = nowPlaying?.isPlaying == true
-        switch command {
-        case .pause:
-            if playing { perform(.playPause) }
-            return "Пауза"
-        case .resume:
-            if !playing { perform(.playPause) }
-            return "Играет дальше"
-        case .next:
-            perform(.next)
-            return "Следующий трек"
-        case .previous:
-            perform(.previous)
-            return "Предыдущий трек"
-        }
-    }
-
-    private var petSourcesCache: (at: Date, sources: [PetMusicSource])?
-
-    /// "@" tags for the pet; the library rarely changes, so it's fetched at most every 5 minutes.
-    func petMusicSources() async -> [PetMusicSource] {
-        guard spotifyLoggedIn else { return [] }
-        if let cache = petSourcesCache, Date().timeIntervalSince(cache.at) < 300 { return cache.sources }
-        do {
-            let sources = try await spotify.librarySources()
-            petSourcesCache = (Date(), sources)
-            debugLog("pet: library liked=\(sources.filter { $0.kind == .liked }.count) playlists=\(sources.filter { $0.kind == .playlist }.count) albums=\(sources.filter { $0.kind == .album }.count)")
-            return sources
-        } catch {
-            debugLog("pet: library failed: \(error.localizedDescription)")
-            return petSourcesCache?.sources ?? []
-        }
-    }
-
-    func petPlay(_ source: PetMusicSource, track: PlaylistTrack?) async throws -> String {
-        let ok = await spotifyStart(track?.uri ?? source.uri, context: track == nil ? nil : source.uri)
-        guard ok else { throw PetMusicError("Spotify не начал играть «\(source.name)»") }
-        try? await Task.sleep(for: .milliseconds(400))
-        refreshMedia()
-        guard let track else { return source.name }
-        return "\(track.name) — \(track.artist) · из «\(source.name)»"
     }
 
     func play(_ track: PlaylistTrack) {

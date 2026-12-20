@@ -33,7 +33,14 @@ final class AgentHistoryStore: ObservableObject {
         timer = t
     }
 
-    static var hasClaude: Bool { ClaudeCodeBrain.executable != nil }
+    /// The installed Claude Code CLI.
+    private static var claudeExecutable: URL? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return ["\(home)/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude", "\(home)/.claude/local/claude"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) }.map(URL.init(fileURLWithPath:))
+    }
+
+    static var hasClaude: Bool { claudeExecutable != nil }
     var isAskingClaude: Bool { asking }
 
     /// "Проверить": ask again now, whatever failed a minute ago.
@@ -132,7 +139,7 @@ final class AgentHistoryStore: ObservableObject {
     /// Shows what's known at once and asks for newer numbers when they're over 3 minutes old.
     private func updateClaudeUsage(fetchedAt: Date?) {
         guard !asking, !Snapshots.active, fetchedAt.map({ Date().timeIntervalSince($0) > 180 }) ?? true,
-              usageFailed.shouldTry("claude", now: Date()), let claude = ClaudeCodeBrain.executable else { return }
+              usageFailed.shouldTry("claude", now: Date()), let claude = Self.claudeExecutable else { return }
         asking = true
         Task {
             await Task.detached(priority: .utility) { Self.askClaudeUsage(claude) }.value

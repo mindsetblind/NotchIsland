@@ -43,6 +43,8 @@ final class PortalEffectState: ObservableObject {
 @MainActor
 final class PortalEffectController {
     static let shared = PortalEffectController()
+    /// The display the island is on.
+    var islandScreen: () -> NSScreen? = { nil }
 
     let state = PortalEffectState()
     private var panel: NSPanel?
@@ -146,7 +148,7 @@ final class PortalEffectController {
     }
 
     private func show() {
-        let screen = PetPanelController.shared.placement()?.screen ?? NSScreen.main ?? NSScreen.screens.first
+        let screen = islandScreen() ?? NSScreen.main ?? NSScreen.screens.first
         guard let screen else { return }
         let width: CGFloat = 340
         let height = min(680, screen.frame.height * 0.8)

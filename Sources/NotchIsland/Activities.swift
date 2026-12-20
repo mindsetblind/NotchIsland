@@ -55,8 +55,6 @@ struct Notice: Equatable {
     var spinning = false
     /// Tab to open when the island is clicked while this is shown.
     var tab: IslandTab?
-    /// The pet's offer: a click opens the pet with this request (and its face replaces the symbol).
-    var petRequest: String?
     /// A received file (Portal): its thumbnail is shown on the right, a click opens it.
     var file: URL?
     /// About an AI agent: its icon replaces the symbol.
@@ -109,8 +107,6 @@ struct NoticeView: View {
         AlertEars(model: model) {
             if notice.spinning {
                 SpinnerView(color: notice.tint.color).frame(width: 15, height: 15)
-            } else if notice.petRequest != nil {
-                PetView(mood: .attention, size: 14)
             } else if let agent = notice.agent {
                 AgentIcon(agent: agent, size: 20)
             } else {

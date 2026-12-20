@@ -28,7 +28,7 @@
 		<true/>
 	</dict>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>NotchIsland показывает текущий трек и управляет воспроизведением в Музыке и Spotify, а pet узнаёт, какая папка открыта в Finder.</string>
+	<string>NotchIsland показывает текущий трек и управляет воспроизведением в Музыке и Spotify.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>NotchIsland показывает, когда подключаются AirPods и другие Bluetooth-устройства.</string>
 	<key>NSBonjourServices</key>
@@ -42,10 +42,6 @@
 	<string>NotchIsland напоминает о ближайших событиях у выреза. События читаются только на этом Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>NotchIsland принимает фото и файлы с твоего iPhone (Portal) по локальной сети. Ничего не уходит в интернет.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Pet слушает, пока ты держишь ⌥⇧Space, и превращает речь в запрос. Звук никуда не отправляется.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Речь распознаётся прямо на этом Mac, чтобы pet понял, что ты сказал.</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUFeedURL</key>

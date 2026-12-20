@@ -41,17 +41,6 @@ final class AppSettings: ObservableObject {
     @Published var agentSoundVolume: Double { didSet { save(agentSoundVolume, "agentSoundVolume") } }
     @Published var petAlwaysVisible: Bool { didSet { save(petAlwaysVisible, "mascotAlwaysVisible") } }
     @Published var petSleepsAtNight: Bool { didSet { save(petSleepsAtNight, "mascotSleepsAtNight") } }
-    /// ⌥⇧Space calls the pet out of the notch to help with files.
-    @Published var petHotKeyEnabled: Bool { didSet { save(petHotKeyEnabled, "petHotKeyEnabled") } }
-    /// Where the pet thinks: Groq (fast, free key), Ollama (on this Mac) or Claude Code.
-    @Published var petProvider: PetProvider { didSet { save(petProvider.rawValue, "petProvider") } }
-    /// Groq model id; empty = the best available automatically.
-    @Published var petGroqModel: String { didSet { save(petGroqModel, "petGroqModel") } }
-    @Published var petOllamaModel: String { didSet { save(petOllamaModel, "petOllamaModel") } }
-    /// Claude model the pet thinks with: "sonnet" (smarter) or "haiku" (faster).
-    @Published var petModel: String { didSet { save(petModel, "petModel") } }
-    /// The pet now and then offers help on its own (tidy Downloads, screenshots…).
-    @Published var petSuggestions: Bool { didSet { save(petSuggestions, "petSuggestions") } }
     /// Count locally which features get used (Settings → Статистика).
     @Published var usageStats: Bool { didSet { save(usageStats, "usageStats") } }
     /// The cat dresses for the occasion (glasses, nightcap, seasonal hats).
@@ -70,8 +59,6 @@ final class AppSettings: ObservableObject {
     }
     /// Shrink the island to the notch while the active app's menus reach it.
     @Published var freeMenuBar: Bool { didSet { save(freeMenuBar, "freeMenuBar") } }
-    /// Hold ⌥⇧Space to talk to the pet.
-    @Published var petVoice: Bool { didSet { save(petVoice, "petVoice") } }
     /// Alert/activity kinds switched off by the user (empty = everything on; new kinds start enabled).
     @Published var disabledActivities: Set<ActivityKind> {
         didSet { save(disabledActivities.map(\.rawValue).sorted(), "disabledActivities") }
@@ -138,13 +125,6 @@ final class AppSettings: ObservableObject {
         agentSoundVolume = d.object(forKey: "agentSoundVolume") as? Double ?? 1
         petAlwaysVisible = bool("mascotAlwaysVisible", true)
         petSleepsAtNight = bool("mascotSleepsAtNight", true)
-        petHotKeyEnabled = bool("petHotKeyEnabled", true)
-        petModel = d.string(forKey: "petModel") ?? "sonnet"
-        petProvider = PetProvider(rawValue: d.string(forKey: "petProvider") ?? "") ?? .groq
-        petGroqModel = d.string(forKey: "petGroqModel") ?? ""
-        petOllamaModel = d.string(forKey: "petOllamaModel") ?? "qwen2.5:7b"
-        petSuggestions = bool("petSuggestions", true)
-        petVoice = bool("petVoice", true)
         freeMenuBar = bool("freeMenuBar", true)
         petStyle = d.string(forKey: "petStyle") ?? "eyes"
         catSkin = d.string(forKey: "catSkin") ?? "soft"   // smoky glass, closest to the notch

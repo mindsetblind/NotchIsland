@@ -16,8 +16,7 @@ enum UsageEvent: String, CaseIterable {
     // Clipboard
     case clipboardCopied, clipboardSearchOpened
     // Pet
-    case petPanelOpened, petVoice, petQuick, petModel, petPlanRun, petUndo, petMusic, petTag
-    case petOfferShown, petOfferAccepted, catPetted, catSkinChanged
+    case catPetted, catSkinChanged
     // Agents
     case agentPermissionAnswered
     // App
@@ -34,8 +33,7 @@ enum UsageEvent: String, CaseIterable {
         case .shelfAdded, .shelfConverted, .airDrop, .portalReceived: return .files
         case .colorPicked, .cleaningStarted, .homeOpened, .lampToggled, .speakerConnected: return .tools
         case .clipboardCopied, .clipboardSearchOpened: return .clipboard
-        case .petPanelOpened, .petVoice, .petQuick, .petModel, .petPlanRun, .petUndo, .petMusic, .petTag,
-             .petOfferShown, .petOfferAccepted, .catPetted, .catSkinChanged: return .pet
+        case .catPetted, .catSkinChanged: return .pet
         case .agentPermissionAnswered: return .agents
         case .settingsOpened: return .app
         }
@@ -65,16 +63,6 @@ enum UsageEvent: String, CaseIterable {
         case .speakerConnected: return "Звук на Станцию"
         case .clipboardCopied: return "Скопировал из истории буфера"
         case .clipboardSearchOpened: return "Поиск по буферу (⌃⌥V)"
-        case .petPanelOpened: return "Позвал pet (⌥⇧Space)"
-        case .petVoice: return "Говорил с pet голосом"
-        case .petQuick: return "Быстрая команда pet (без модели)"
-        case .petModel: return "Вопрос модели"
-        case .petPlanRun: return "Выполнил план с файлами"
-        case .petUndo: return "Отменил план"
-        case .petMusic: return "Включил музыку через pet"
-        case .petTag: return "@-тег плейлиста"
-        case .petOfferShown: return "Pet предложил помощь"
-        case .petOfferAccepted: return "Принял предложение pet"
         case .catPetted: return "Погладил кота"
         case .catSkinChanged: return "Сменил вид кота"
         case .agentPermissionAnswered: return "Ответил Claude из острова"
