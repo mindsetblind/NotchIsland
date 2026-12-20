@@ -74,4 +74,13 @@ import Testing
         layout.extras = [extra, extra]
         #expect(HomePlan.make(home, layout: layout).lamps.count == 1)
     }
+
+    @Test func anAbsurdTrackLengthIsUnknown() {
+        var log = ListeningLog()
+        log.add(title: "a", artist: "x", length: 1e-20, seconds: 60, at: now.addingTimeInterval(-60), sameAsLast: false)
+        #expect(log.week(now: now, calendar: utc).tracks.first?.times == 1)
+        var long = ListeningLog()
+        long.add(title: "a", artist: "x", length: 1, seconds: 1e30, at: now.addingTimeInterval(-60), sameAsLast: false)
+        _ = long.week(now: now, calendar: utc)
+    }
 }

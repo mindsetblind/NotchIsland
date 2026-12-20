@@ -13,8 +13,9 @@ public struct ListeningLog: Codable, Equatable, Sendable {
 
         /// How many times it was heard: a track on repeat is one entry. A track skipped early doesn't count.
         var times: Int {
-            guard seconds >= min(30, length > 0 ? length / 2 : 30) else { return 0 }
-            return length > 0 ? max(1, Int((seconds / length).rounded())) : 1
+            guard length >= 1 else { return seconds >= 30 ? 1 : 0 }   // shorter than a second = unknown
+            guard seconds >= min(30, length / 2) else { return 0 }
+            return max(1, Int(min(100_000, (seconds / length).rounded())))
         }
     }
 
