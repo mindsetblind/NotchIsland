@@ -42,4 +42,14 @@ import Testing
         #expect(limit("100") == 100)
         #expect(limit("104") == 100)
     }
+
+    @Test func anAbsurdCodexPercentIsSkipped() {
+        func limit(_ percent: String) -> Int? {
+            let json = #"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":\#(percent),"resetsAt":1e25}}}}"#
+            return AgentHistoryParser.codexLimit(answer: Data(json.utf8), id: 2)?.usedPercent
+        }
+        #expect(limit("1e25") == nil)
+        #expect(limit("-1e25") == nil)
+        #expect(limit("55") == 55)
+    }
 }

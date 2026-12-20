@@ -128,8 +128,8 @@ public enum AgentHistoryParser {
 
     static func codexLimit(_ d: [String: Any]) -> AgentLimit? {
         let windows = ["primary", "secondary"].compactMap { d[$0] as? [String: Any] }.compactMap { w -> AgentLimit? in
-            guard let used = ((w["used_percent"] ?? w["usedPercent"]) as? NSNumber)?.doubleValue else { return nil }
-            return AgentLimit(usedPercent: min(100, max(0, Int(used.rounded()))),
+            guard let used = ((w["used_percent"] ?? w["usedPercent"]) as? NSNumber).flatMap({ AgentLimit.percent($0.doubleValue) }) else { return nil }
+            return AgentLimit(usedPercent: used,
                               resetsAt: ((w["resets_at"] ?? w["resetsAt"]) as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) })
         }
         return windows.max { $0.usedPercent < $1.usedPercent }
