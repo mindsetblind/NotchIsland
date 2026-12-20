@@ -627,6 +627,17 @@ final class IslandModel: ObservableObject {
 
     func start() {
         claude.start()
+        // A sound played on the shelf shouldn't compete with the music.
+        ShelfPlayer.shared.onStart = { [weak self] in
+            guard let self, let np = self.nowPlaying, np.isPlaying, self.settings.onePlayerAtATime else { return }
+            self.pausedForShelf = np.source
+            self.perform(.playPause)
+        }
+        ShelfPlayer.shared.onStop = { [weak self] in
+            guard let self, let source = self.pausedForShelf else { return }
+            self.pausedForShelf = nil
+            if self.nowPlaying?.source == source, self.nowPlaying?.isPlaying == false { self.perform(.playPause) }
+        }
         developer.attach(to: self)
         startEventServer()
         loadShelf()
@@ -766,6 +777,7 @@ final class IslandModel: ObservableObject {
             hoverHint = false
             if !value { homePanel = nil; pinnedOpen = false }
         }
+        if !value { ShelfPlayer.shared.stop() }
     }
 
     /// Next (+1) or previous (-1) tab — a two-finger swipe on the open island.
@@ -1089,6 +1101,8 @@ final class IslandModel: ObservableObject {
 
     // MARK: - Swipes over the collapsed island
 
+    private var pausedForShelf: MediaSource?
+
     /// The volume bar under the notch, shown while it is turned and for a moment after.
     @Published private(set) var turningVolume = false
     private var volumeRest: DispatchWorkItem?
@@ -1351,19 +1365,21 @@ final class IslandModel: ObservableObject {
     }
 
     func removeFromShelf(_ url: URL) {
+        if ShelfPlayer.shared.url == url { ShelfPlayer.shared.stop() }
         withAnimation(Self.spring) { shelf.removeAll { $0 == url } }
         saveShelf()
     }
 
     func clearShelf() {
+        ShelfPlayer.shared.stop()
         withAnimation(Self.spring) { shelf.removeAll() }
         saveShelf()
     }
 
-    /// Snapshot mode only: fill lists with sample data without touching what's saved.
     /// Without touching the real player.
     func showVolumeForSnapshots(_ on: Bool) { turningVolume = on }
 
+    /// Snapshot mode only: fill lists with sample data without touching what's saved.
     func fillMusicForSnapshots(_ np: NowPlaying?, cover: NSImage?, liked: Bool? = nil) {
         nowPlaying = np
         artwork = cover

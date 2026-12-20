@@ -590,6 +590,14 @@ enum TabsCapture {
                                    colors: model.colorHistory)
             model.selectTab(.shelf)
             shot("shelf-files")
+            if let i = args.firstIndex(of: "--sounds"), i + 1 < args.count {
+                let sounds = args[i + 1].split(separator: ":").map { URL(fileURLWithPath: String($0)) }
+                model.fillForSnapshots(shelf: sounds + [picture], colors: model.colorHistory)
+                pump(2)
+                shot("shelf-sounds")
+                model.fillForSnapshots(shelf: sounds + sounds.map { $0.appendingPathComponent("x") }, colors: model.colorHistory)
+                shot("shelf-sounds-many")
+            }
             let players = HStack(alignment: .top, spacing: 20) {
                 FloatingPlayerView(model: model, size: .mini).frame(width: 340, height: 68)
                 FloatingPlayerView(model: model, size: .cover).frame(width: 320, height: 320)
