@@ -165,10 +165,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // After sleep, a display may come back with another ID/frame, and the window server may have
         // reshuffled windows: lay out again and make sure the panel is ordered in.
         let ws = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
-                     NSWorkspace.activeSpaceDidChangeNotification] {
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             ws.addObserver(self, selector: #selector(systemDidWake), name: name, object: nil)
         }
+        ws.addObserver(self, selector: #selector(spaceDidChange), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
 
         // React to real mouse movement instead of polling: zero work while the mouse is still.
         NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
@@ -305,6 +305,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !panel.isVisible { panel.orderFrontRegardless() }
     }
 
+    /// Another desktop: only the window matters, nothing in the world has changed.
+    @objc private func spaceDidChange() {
+        layoutPanel()
+        panel.orderFrontRegardless()
+    }
+
     @objc private func systemDidWake() {
         layoutPanel()
         panel.orderFrontRegardless()
@@ -379,6 +385,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let mouse = NSEvent.mouseLocation
         followMouseToAnotherDisplay(mouse)
         guard let screen = targetScreen else { return }
+        // Most of the time the pointer is nowhere near: nothing to work out then.
+        if screen.frame.maxY - mouse.y > 300, !model.isExpanded, !model.fileDragActive, !model.hoverHint,
+           !pointerOnIsland, enteredAt == nil, panel.ignoresMouseEvents {
+            return model.setPetGaze(nil)
+        }
         updatePetGaze(mouse: mouse, screen: screen)
 
         if model.fileDragActive {
@@ -390,7 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let inside = islandRect(padding: model.isExpanded ? 4 : 8).contains(mouse)
-        panel.ignoresMouseEvents = !inside
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
         pointerOnIsland = inside
 
         let now = Date()
