@@ -195,7 +195,7 @@ private struct Agents: View {
             Text(agent == .claude ? "Claude" : "Codex")
             Spacer()
             if let limit = store.limits[agent] {
-                DoneLabel("Вижу: занято \(limit.usedPercent)%")
+                DoneLabel("Вижу: осталось \(100 - limit.usedPercent)%")
             } else {
                 Text(agent == .claude ? "Пока не вижу" : "Возьму из приложения ChatGPT").foregroundStyle(.white.opacity(0.6))
             }

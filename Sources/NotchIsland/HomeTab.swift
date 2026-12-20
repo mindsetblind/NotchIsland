@@ -63,10 +63,10 @@ struct HomeTab: View {
 // MARK: - Limits
 
 extension CodingAgent {
-    /// Each AI the way its own app counts: Claude what is used, Codex what is left.
-    var countsLeft: Bool { self == .codex }
-    func shown(_ used: Int) -> Int { countsLeft ? 100 - used : used }
-    var shownWord: String { countsLeft ? "осталось" : "занято" }
+    /// What is left, like a fuel gauge: a full arc is a fresh limit. The same for both AIs, so the small
+    /// icons read alike (Codex itself counts this way, Claude the other).
+    func shown(_ used: Int) -> Int { 100 - used }
+    var shownWord: String { "осталось" }
 }
 
 /// One AI: how much of its tightest limit is used. A click lists its recent sessions.
