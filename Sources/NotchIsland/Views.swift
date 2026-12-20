@@ -671,6 +671,7 @@ private struct DropTile<Icon: View>: View {
 
 struct ShelfTab: View {
     @ObservedObject var model: IslandModel
+    @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
         HStack(spacing: 10) {
@@ -689,7 +690,8 @@ struct ShelfTab: View {
             .frame(maxWidth: model.shelf.isEmpty ? .infinity : nil, maxHeight: .infinity)
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(.white.opacity(0.25), style: StrokeStyle(lineWidth: 1.5, dash: [5, 5])))
-            if model.shelf.count > 4 {
+            if settings.beatmaker { IdeaCard().frame(width: 138) }
+            if model.shelf.count > (settings.beatmaker ? 3 : 4) {
                 HScroll { HStack(spacing: 10) { items.frame(width: 138) } }
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             } else {
@@ -716,6 +718,9 @@ struct ShelfItem: View {
     @State private var choosing: Bool
     /// Set for sounds: they get a waveform, tempo and key instead of an icon.
     @State private var sound: AudioFacts?
+    /// Set for MIDI files: their notes.
+    @State private var melody: MelodyFacts?
+    @ObservedObject private var settings = AppSettings.shared
     /// The tools cover the waveform only when asked for.
     @State private var tools = false
     @ObservedObject private var player = ShelfPlayer.shared
@@ -732,22 +737,28 @@ struct ShelfItem: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.06))
                 if let sound {
-                    soundCard(sound)
+                    playable(length: sound.length) { SoundPreview(url: url, facts: sound, hover: hover) }
+                } else if let melody {
+                    playable(length: melody.midi.beats * 60 / melody.midi.tempo) { NotesPreview(url: url, midi: melody.midi, hover: hover) }
                 } else {
                     FileThumbnailView(url: url, side: 84)
                 }
-                if (hover && (sound == nil || tools)) || busy || problem != nil { actions.transition(.opacity) }
+                if (hover && ((sound == nil && melody == nil) || tools)) || busy || problem != nil { actions.transition(.opacity) }
             }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(spacing: 1) {
                 Text(url.lastPathComponent).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
-                if let sound { Text(sound.line).font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.6)).lineLimit(1) }
+                if settings.beatmaker, let line = sound?.line ?? melody?.line { Text(line).font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.6)).lineLimit(1) }
             }
             .padding(.horizontal, 4)
         }
-        .task(id: url) {
-            guard ShelfAudio.isAudio(url), sound == nil else { return }
-            let facts = await ShelfAudio.facts(url)
+        .task(id: settings.beatmaker) {
+            if ShelfAudio.isMIDI(url) {
+                melody = settings.beatmaker ? ShelfAudio.midi(url).map(MelodyFacts.init) : nil
+                return
+            }
+            guard ShelfAudio.isAudio(url) else { return }
+            let facts = await ShelfAudio.facts(url, study: settings.beatmaker)
             if !Task.isCancelled, let facts { withAnimation(.easeOut(duration: 0.2)) { sound = facts } }
         }
         .padding(10)
@@ -770,6 +781,8 @@ struct ShelfItem: View {
             if !formats.isEmpty {
                 Menu("Конвертировать в") { ForEach(formats, id: \.self) { f in Button(f.title) { convert(f) } } }
             }
+            if settings.beatmaker, sound != nil { Button("Сделать MIDI из мелодии") { makeNotes() } }
+            if let melody, let key = melody.key, melody.strays > 0, url.path.hasPrefix(IdeaRecorder.folder.path) { Button("Подтянуть ноты в \(key.name)") { tune(melody, key) } }
             ForEach(ShelfTool.available(for: url), id: \.self) { tool in Button(tool.title) { run(tool) } }
             Button("Отправить по AirDrop") { model.airDrop(urls: [url]) }
             Divider()
@@ -778,15 +791,15 @@ struct ShelfItem: View {
         .help(sound?.keyIsGuess == true && sound?.key != nil ? "\(url.path)\nТональность на слух, может быть соседняя" : url.path)
     }
 
-    private func soundCard(_ facts: AudioFacts) -> some View {
+    private func playable<P: View>(length: Double, @ViewBuilder preview: () -> P) -> some View {
         let playing = player.url == url
         return VStack(spacing: 0) {
-            SoundPreview(url: url, facts: facts, hover: hover).padding(.horizontal, 8).padding(.top, 8)
+            preview().padding(.horizontal, 8).padding(.top, 8)
             HStack(spacing: 0) {
                 IconButton(systemName: playing ? "stop.fill" : "play.fill", size: 11) { player.toggle(url) }
                     .accessibilityLabel(playing ? "Остановить" : "Послушать")
                 Spacer(minLength: 0)
-                Text(AudioFacts.clock(facts.length)).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.white.opacity(0.5))
+                Text(AudioFacts.clock(length)).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.white.opacity(0.5))
                 Spacer(minLength: 0)
                 IconButton(systemName: "ellipsis", size: 11) { withAnimation(.easeOut(duration: 0.15)) { tools = true } }
                     .accessibilityLabel("Что сделать с файлом")
@@ -815,6 +828,12 @@ struct ShelfItem: View {
                             button("Формат") { withAnimation(.easeOut(duration: 0.15)) { choosing = true } }
                                 .accessibilityLabel("Конвертировать в другой формат")
                         }
+                        if settings.beatmaker, sound != nil {
+                            button("Ноты") { makeNotes() }.help("MIDI из мелодии, по одной ноте")
+                        }
+                        if let melody, let key = melody.key, melody.strays > 0, url.path.hasPrefix(IdeaRecorder.folder.path) {
+                            button("В \(key.name)") { tune(melody, key) }.help("Подтянуть ноты в тональность")
+                        }
                         ForEach(ShelfTool.available(for: url), id: \.self) { tool in button(tool.title) { run(tool) } }
                         button("AirDrop") { model.airDrop(urls: [url]) }
                         button("Убрать") { model.removeFromShelf(url) }
@@ -835,6 +854,20 @@ struct ShelfItem: View {
     }
 
     private var formats: [ConvertFormat] { ConvertFormat.available(extension: url.pathExtension) }
+
+    private func makeNotes() {
+        let tempo = sound?.tempo ?? Double(settings.ideaTempo)
+        work { try await ShelfAudio.notes(of: url, tempo: tempo) }
+    }
+
+    /// In the same file: the sung version can be made again from the sound.
+    private func tune(_ facts: MelodyFacts, _ key: AudioAnalysis.Key) {
+        var midi = facts.midi
+        midi.notes = Melody.inKey(midi.notes, key)
+        player.stop()
+        guard (try? midi.data.write(to: url)) != nil else { return problem = "Не получилось" }
+        withAnimation(.easeOut(duration: 0.15)) { melody = MelodyFacts(midi); tools = false }
+    }
 
     private func run(_ tool: ShelfTool) { work { try await tool.run(url) } }
 

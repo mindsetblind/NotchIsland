@@ -420,14 +420,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             islandSwipe = nil
             enteredAt = nil
             model.setHoverHint(false)
-            if model.isExpanded && !model.dragOutActive && !model.pinnedOpen {
+            if model.isExpanded && !model.dragOutActive && !model.staysOpen {
                 if leftAt == nil { leftAt = now }
                 if now.timeIntervalSince(leftAt!) > 0.25 { model.setHovering(false) }
             }
         }
 
         // The mouse may stop moving while a delay is still running — check again shortly.
-        let pending = (inside && !model.isExpanded && opensOnHover) || (!inside && model.isExpanded && !model.pinnedOpen)
+        let pending = (inside && !model.isExpanded && opensOnHover) || (!inside && model.isExpanded && !model.staysOpen)
         recheckTimer?.invalidate()
         recheckTimer = pending
             ? Timer.scheduledTimer(withTimeInterval: 0.05, repeats: false) { [weak self] _ in

@@ -103,6 +103,10 @@ final class AppSettings: ObservableObject {
     @Published var islandGestures: Bool { didSet { save(islandGestures, "islandGestures") } }
     /// Remember what played, for "Музыка за неделю".
     @Published var musicDiary: Bool { didSet { save(musicDiary, "musicDiary") } }
+    /// Tempo, key and melodies on the shelf: for those who make beats, off for everyone else.
+    @Published var beatmaker: Bool { didSet { save(beatmaker, "beatmaker") } }
+    @Published var ideaMetronome: Bool { didSet { save(ideaMetronome, "ideaMetronome") } }
+    @Published var ideaTempo: Int { didSet { save(ideaTempo, "ideaTempo") } }
     /// The line being sung (asks lrclib.net, so off until turned on).
     @Published var showLyrics: Bool { didSet { save(showLyrics, "showLyrics") } }
     /// "Лимит почти кончился" at 90 %.
@@ -138,6 +142,9 @@ final class AppSettings: ObservableObject {
         coverGlowSavesBattery = bool("coverGlowSavesBattery", true)
         islandGestures = bool("islandGestures", true)
         musicDiary = bool("musicDiary", true)
+        beatmaker = bool("beatmaker", false)
+        ideaMetronome = bool("ideaMetronome", true)
+        ideaTempo = d.object(forKey: "ideaTempo") as? Int ?? 140
         showLyrics = bool("showLyrics", false)
         agentLimitAlert = bool("agentLimitAlert", true)
         deskWidget = bool("deskWidget", false)

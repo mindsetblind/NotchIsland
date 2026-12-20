@@ -633,6 +633,14 @@ final class IslandModel: ObservableObject {
             self.pausedForShelf = np.source
             self.perform(.playPause)
         }
+        IdeaRecorder.shared.onStart = { [weak self] in
+            ShelfPlayer.shared.stop()
+            guard let self, let np = self.nowPlaying, np.isPlaying else { return }
+            self.pausedForShelf = np.source
+            self.perform(.playPause)
+        }
+        IdeaRecorder.shared.onStop = { ShelfPlayer.shared.onStop?() }
+        IdeaRecorder.shared.onTake = { [weak self] files in self?.addToShelf(urls: files, first: true) }
         ShelfPlayer.shared.onStop = { [weak self] in
             guard let self, let source = self.pausedForShelf else { return }
             self.pausedForShelf = nil
@@ -777,7 +785,7 @@ final class IslandModel: ObservableObject {
             hoverHint = false
             if !value { homePanel = nil; pinnedOpen = false }
         }
-        if !value { ShelfPlayer.shared.stop() }
+        if !value { ShelfPlayer.shared.stop(); IdeaRecorder.shared.finish() }
     }
 
     /// Next (+1) or previous (-1) tab — a two-finger swipe on the open island.
@@ -791,6 +799,7 @@ final class IslandModel: ObservableObject {
 
     func selectTab(_ tab: IslandTab) {
         guard tab != selectedTab else { return }
+        if selectedTab == .shelf { IdeaRecorder.shared.finish() }
         switch tab {
         case .music: Usage.track(.tabMusic)
         case .shelf: Usage.track(.tabShelf)
@@ -853,6 +862,9 @@ final class IslandModel: ObservableObject {
 
     /// Once the pointer has been over the island, normal hover rules take over again.
     func unpin() { pinnedOpen = false }
+
+    /// The pointer may leave: opened from the keyboard, or singing into it.
+    var staysOpen: Bool { pinnedOpen || IdeaRecorder.shared.isBusy }
 
     func setHoverHint(_ value: Bool) {
         guard value != hoverHint, !hovering else { return }
@@ -1357,9 +1369,9 @@ final class IslandModel: ObservableObject {
         }
     }
 
-    func addToShelf(urls: [URL]) {
+    func addToShelf(urls: [URL], first: Bool = false) {
         let new = urls.filter { !shelf.contains($0) }
-        withAnimation(Self.spring) { shelf.append(contentsOf: new) }
+        withAnimation(Self.spring) { shelf.insert(contentsOf: new, at: first ? 0 : shelf.count) }
         if !new.isEmpty { Usage.track(.shelfAdded); selectTab(.shelf); munch() }
         saveShelf()
     }

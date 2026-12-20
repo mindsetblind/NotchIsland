@@ -30,15 +30,16 @@ enum ShelfAudio {
         UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) == true
     }
 
-    private struct Stamp: Hashable { let url: URL; let changed: Date? }
+    private struct Stamp: Hashable { let url: URL; let changed: Date?; let studied: Bool }
     @MainActor private static var cache = LRUCache<Stamp, AudioFacts>(capacity: 40)
 
     /// Decoded once per version of the file, off the main thread. nil = it can't be played.
-    @MainActor static func facts(_ url: URL) async -> AudioFacts? {
-        let stamp = Stamp(url: url, changed: (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate)
+    /// `study`: the tempo and key too.
+    @MainActor static func facts(_ url: URL, study: Bool) async -> AudioFacts? {
+        let stamp = Stamp(url: url, changed: (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, studied: study)
         if let known = cache.value(for: stamp) { return known }
-        let tags = await Self.tags(url)
-        let facts = await Task.detached(priority: .utility) { read(url, tags: tags) }.value
+        let tags = study ? await Self.tags(url) : AudioHints()
+        let facts = await Task.detached(priority: .utility) { read(url, tags: tags, study: study) }.value
         if let facts { cache.set(facts, for: stamp) }
         return facts
     }
@@ -48,10 +49,11 @@ enum ShelfAudio {
     /// A minute and a half from the middle says as much as the whole song.
     private static let studied = 90.0
 
-    nonisolated static func read(_ url: URL, tags: AudioHints = AudioHints(), trustFile: Bool = true) -> AudioFacts? {
+    nonisolated static func read(_ url: URL, tags: AudioHints = AudioHints(), trustFile: Bool = true, study: Bool = true) -> AudioFacts? {
         guard let (samples, rate) = samples(url), !samples.isEmpty else { return nil }
         let length = Double(samples.count) / rate
         var facts = AudioFacts(waveform: AudioAnalysis.waveform(samples, count: AudioFacts.bars), length: length)
+        guard study else { return facts }
         var hints = trustFile ? AudioHints(name: url.deletingPathExtension().lastPathComponent) : AudioHints()
         hints.tempo = hints.tempo ?? tags.tempo
         hints.key = hints.key ?? tags.key
@@ -95,16 +97,16 @@ enum ShelfAudio {
     }
 
     /// Mono at about 11 kHz: enough for rhythm and harmony, and quick to study.
-    private nonisolated static func samples(_ url: URL) -> ([Float], Double)? {
+    /// A mix of an hour is not a sound for the shelf.
+    nonisolated static func samples(_ url: URL, around target: Double = 11025, upTo seconds: Double = 1200) -> ([Float], Double)? {
         guard let file = try? AVAudioFile(forReading: url), file.length > 0 else { return nil }
         let format = file.processingFormat
-        let step = max(1, Int((format.sampleRate / 11025).rounded()))
+        let step = max(1, Int((format.sampleRate / target).rounded()))
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(step * 16384)) else { return nil }
         var out: [Float] = []
         out.reserveCapacity(Int(file.length) / step + 1)
         let channels = Int(format.channelCount)
-        // A mix of an hour is not a sound for the shelf.
-        while file.framePosition < file.length, out.count < 11025 * 60 * 20 {
+        while file.framePosition < file.length, Double(out.count) < target * seconds {
             guard (try? file.read(into: buffer)) != nil, buffer.frameLength > 0, let data = buffer.floatChannelData else { break }
             let n = Int(buffer.frameLength)
             for i in stride(from: 0, to: n, by: step) {
@@ -124,11 +126,13 @@ final class ShelfPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     static let shared = ShelfPlayer()
     @Published private(set) var url: URL?
     private var player: AVAudioPlayer?
+    private var midi: AVMIDIPlayer?
     /// Pauses the music while a sound plays and lets it go on afterwards.
     var onStart: (() -> Void)?
     var onStop: (() -> Void)?
 
     var progress: Double {
+        if let midi, midi.duration > 0 { return min(1, midi.currentPosition / midi.duration) }
         guard let player, player.duration > 0 else { return 0 }
         return player.currentTime / player.duration
     }
@@ -140,22 +144,38 @@ final class ShelfPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     /// `share`: 0…1 of the file.
     func play(_ file: URL, from share: Double) {
         if url != file {
-            let wasPlaying = player != nil
+            let wasPlaying = url != nil
             player?.stop()
-            guard let new = try? AVAudioPlayer(contentsOf: file) else { return stop() }
-            new.delegate = self
-            player = new
+            player = nil
+            midi?.stop()
+            midi = nil
+            if ShelfAudio.isMIDI(file) {
+                guard let new = try? AVMIDIPlayer(contentsOf: file, soundBankURL: nil) else { return stop() }
+                new.prepareToPlay()
+                midi = new
+            } else {
+                guard let new = try? AVAudioPlayer(contentsOf: file) else { return stop() }
+                new.delegate = self
+                player = new
+            }
             url = file
             if !wasPlaying { onStart?() }
+        }
+        if let midi {
+            midi.currentPosition = share * midi.duration
+            let playing = ObjectIdentifier(midi)
+            return midi.play { Task { @MainActor in if let m = self.midi, ObjectIdentifier(m) == playing { self.stop() } } }
         }
         player?.currentTime = share * (player?.duration ?? 0)
         player?.play()
     }
 
     func stop() {
-        guard player != nil else { return }
+        guard url != nil else { return }
         player?.stop()
         player = nil
+        midi?.stop()
+        midi = nil
         url = nil
         onStop?()
     }
@@ -210,6 +230,17 @@ enum AudioCheck {
         guard let i = args.firstIndex(of: "--audio-check"), i + 2 < args.count,
               let list = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { return }
         var out = ""
+        // `--notes`: the melody instead.
+        if args.contains("--notes") {
+            for path in list.split(separator: "\n").map(String.init) {
+                let url = URL(fileURLWithPath: path), start = Date()
+                let midi = ShelfAudio.samples(url, around: 22050).flatMap { IdeaRecorder.notes($0.0, rate: $0.1, tempo: 120, onGrid: false) }
+                out += "\(url.lastPathComponent)\t\(String(format: "%.2f s", -start.timeIntervalSinceNow))\t\(midi.map { MelodyFacts($0).line } ?? "-")\n"
+                for n in midi?.notes ?? [] { out += String(format: "  %.2f %.2f %d\n", n.start / 2, n.length / 2, n.pitch) }
+            }
+            try? out.write(toFile: args[i + 2], atomically: true, encoding: .utf8)
+            exit(0)
+        }
         for path in list.split(separator: "\n").map(String.init) {
             let url = URL(fileURLWithPath: path), start = Date()
             let blind = ShelfAudio.read(url, trustFile: false), full = ShelfAudio.read(url)

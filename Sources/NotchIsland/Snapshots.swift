@@ -595,6 +595,12 @@ enum TabsCapture {
                 model.fillForSnapshots(shelf: sounds + [picture], colors: model.colorHistory)
                 pump(2)
                 shot("shelf-sounds")
+                let idea = IdeaRecorder.shared
+                for (name, phase, time) in [("count", IdeaRecorder.Phase.recording, -2.5), ("recording", .recording, 3), ("working", .working, 0)] {
+                    idea.fillForSnapshots(phase, at: time)
+                    shot("idea-\(name)")
+                }
+                idea.fillForSnapshots(.idle)
                 model.fillForSnapshots(shelf: sounds + sounds.map { $0.appendingPathComponent("x") }, colors: model.colorHistory)
                 shot("shelf-sounds-many")
             }

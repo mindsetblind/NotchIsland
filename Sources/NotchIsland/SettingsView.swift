@@ -129,7 +129,7 @@ struct SettingsView: View {
         case .pet:     PetSettings()
         case .music:   MusicSettings(model: model)
         case .agents:  SettingsPage { AgentSettings(); DeveloperSettings() }
-        case .tools:   SettingsPage { ClipboardSettings(history: model.clipboard); CleaningSettings() }
+        case .tools:   SettingsPage { ClipboardSettings(history: model.clipboard); BeatmakerSettings(); CleaningSettings() }
         case .home:    HomeSettings(home: SmartHomeController.shared)
         case .portal:  PortalSettings(portal: PortalService.shared)
         case .about:   AboutSettings(model: model)
@@ -520,6 +520,28 @@ private struct DeveloperSettings: View {
             }
         } header: {
             SettingsHeader("Разработка", info: "Скопируй установку и выполни её в Терминале, потом запускай задачи так:\n\nnotchisland-cli run --category build -- swift build\n\nОстров покажет таймер, затем «готово» или ошибку. Он только показывает события и ничего не выполняет; сетевого сервера нет. Формат событий для своих скриптов — docs/developer-mode.md в репозитории.")
+        }
+    }
+}
+
+private struct BeatmakerSettings: View {
+    @ObservedObject private var settings = AppSettings.shared
+
+    var body: some View {
+        SettingsSection {
+            Toggle("Инструменты для битов", isOn: $settings.beatmaker)
+            if settings.beatmaker {
+                HStack {
+                    Text("Записи лежат в «Музыка/NotchIsland»").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Показать") {
+                        try? FileManager.default.createDirectory(at: IdeaRecorder.folder, withIntermediateDirectories: true)
+                        NSWorkspace.shared.open(IdeaRecorder.folder)
+                    }
+                }
+            }
+        } header: {
+            SettingsHeader("Музыка на полке", info: "Темп и тональность звуков на полке, запись напетой мелодии и её ноты в MIDI.\n\nНапой или насвисти по одной ноте: аккорды не распознаются. С метрономом сначала идёт такт счёта, а ноты встают на сетку. Во время записи щелчки слышно только в наушниках, иначе их услышит микрофон.\n\nМикрофон включается только на время записи, всё считается на этом Mac.")
         }
     }
 }

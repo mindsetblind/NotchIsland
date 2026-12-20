@@ -176,7 +176,11 @@ public enum AudioAnalysis {
             let off = i - tuning, note = Int((Double(off) / 3).rounded())
             chroma[(note + 12) % 12] += notes[i] * (off % 3 == 0 ? 1 : 0.5)
         }
-        chroma = chroma.map { $0.squareRoot() }
+        return key(chroma: chroma.map { $0.squareRoot() })
+    }
+
+    /// The key whose notes these are; `chroma`: how much of each of the twelve, from C.
+    static func key(chroma: [Double]) -> Key? {
         // How often each degree sounds in electronic music (Faraldo's EDMA profiles).
         let major = [0.165, 0.047, 0.083, 0.067, 0.100, 0.093, 0.053, 0.132, 0.052, 0.074, 0.069, 0.064]
         let minor = [0.172, 0.053, 0.078, 0.120, 0.053, 0.085, 0.055, 0.126, 0.071, 0.058, 0.083, 0.046]
