@@ -194,7 +194,7 @@ final class IslandModel: ObservableObject {
         }
         setUpActivities()
         lyricsObserver = lyrics.$line.removeDuplicates().map { _ in }
-            .merge(with: lyrics.$status.removeDuplicates().map { _ in }).dropFirst(2).sink { [weak self] _ in
+            .merge(with: lyrics.$status.removeDuplicates().map { _ in }, lyrics.$pace.removeDuplicates().map { _ in }).dropFirst(3).sink { [weak self] _ in
             // The published value is set right after this: re-render on the next turn.
             DispatchQueue.main.async { withAnimation(Self.spring) { self?.objectWillChange.send() } }
         }
@@ -351,6 +351,8 @@ final class IslandModel: ObservableObject {
         let color: Color
         /// The volume while it is being turned: drawn as a bar instead of the text.
         var level: Int? = nil
+        /// Lyrics: a line that doesn't fit runs along with the singing.
+        var pace: LinePace? = nil
     }
 
     func compactLine(_ state: IslandState) -> CompactLine? {
@@ -365,7 +367,7 @@ final class IslandModel: ObservableObject {
                 if hoverHint, settings.openMode == .click {
                     return CompactLine(text: [np.title, np.artist].filter { !$0.isEmpty }.joined(separator: " · "), color: Color(coverPalette.soft))
                 }
-                return lyrics.line.map { CompactLine(text: "♪ " + $0, color: Color(coverPalette.soft)) }
+                return lyrics.line.map { CompactLine(text: "♪ " + $0, color: Color(coverPalette.soft), pace: lyrics.pace) }
             }
             guard hoverHint, let s = claude.leadingSession else { return nil }
             return CompactLine(text: agentTitle(s.id) ?? s.project, color: quiet)
