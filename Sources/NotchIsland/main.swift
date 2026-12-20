@@ -38,9 +38,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private enum SwipeMode { case undecided, tabs, pass }
     private var swipeMode = SwipeMode.undecided
 
+    /// A swipe that began over the collapsed island; nil between gestures.
+    private var islandSwipe: IslandSwipe?
+
+    /// Two fingers over the collapsed island: sideways changes the track, up and down its volume.
+    private func handleCollapsedSwipe(_ event: NSEvent) -> NSEvent? {
+        if event.phase == .began {
+            islandSwipe = model.canSwipeMusic && islandRect(padding: 8).contains(NSEvent.mouseLocation) ? IslandSwipe() : nil
+        }
+        guard islandSwipe != nil else { return event }
+        if event.phase == .began || event.phase == .changed {
+            // Where the fingers went, whatever the "natural scrolling" setting.
+            let natural: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
+            if let action = islandSwipe?.move(dx: event.scrollingDeltaX * natural, dy: -event.scrollingDeltaY * natural) {
+                model.swipe(action)
+            }
+        } else if event.phase == .ended || event.phase == .cancelled {
+            islandSwipe = nil
+            enteredAt = nil      // "open on hover" counts from here
+            trackMouse()
+        }
+        return nil
+    }
+
     /// Trackpad swipe → neighbouring tab, once per gesture. Returns the event to deliver (nil = swallowed).
     private func handleSwipe(_ event: NSEvent) -> NSEvent? {
-        guard model.isExpanded, model.state == .expanded, event.hasPreciseScrollingDeltas else { return event }
+        guard event.hasPreciseScrollingDeltas else { return event }
+        if !model.isExpanded || islandSwipe != nil { return handleCollapsedSwipe(event) }
+        guard model.state == .expanded else { return event }
         if event.phase == .began {
             swipeDX = 0; swipeDY = 0; swipeDone = false; swipeMode = .undecided
             swipeRow = sidewaysRow(at: event.locationInWindow)
@@ -376,9 +401,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // "Hover" mode: it opens after resting on it briefly.
                 model.setHoverHint(true)
                 if enteredAt == nil { enteredAt = now }
-                if opensOnHover, now.timeIntervalSince(enteredAt!) > 0.15 { Usage.track(.islandOpenedHover); model.setHovering(true) }
+                if opensOnHover, islandSwipe == nil, now.timeIntervalSince(enteredAt!) > 0.15 { Usage.track(.islandOpenedHover); model.setHovering(true) }
             }
         } else {
+            islandSwipe = nil
             enteredAt = nil
             model.setHoverHint(false)
             if model.isExpanded && !model.dragOutActive && !model.pinnedOpen {

@@ -343,12 +343,17 @@ final class IslandModel: ObservableObject {
     struct CompactLine: Equatable {
         let text: String
         let color: Color
+        /// The volume while it is being turned: drawn as a bar instead of the text.
+        var level: Int? = nil
     }
 
     func compactLine(_ state: IslandState) -> CompactLine? {
         let quiet = Color.white.opacity(0.85)
         switch (state, currentActivity) {
         case (.music, _), (.agent, _):
+            if turningVolume, let volume = nowPlaying?.volume {
+                return CompactLine(text: "volume", color: Color(coverPalette.soft), level: volume)
+            }
             // The track's name only under the pointer — with "open on hover" the whole island opens instead.
             if let np = nowPlaying, np.isPlaying || state == .music {
                 if hoverHint, settings.openMode == .click {
@@ -1038,6 +1043,41 @@ final class IslandModel: ObservableObject {
         np.volume = v
         expectedVolume = (v, Date().addingTimeInterval(1.5))
         nowPlaying = np
+    }
+
+    // MARK: - Swipes over the collapsed island
+
+    /// The volume bar under the notch, shown while it is turned and for a moment after.
+    @Published private(set) var turningVolume = false
+    private var volumeRest: DispatchWorkItem?
+    /// Which way the next cover turns over.
+    private(set) var coverTurnsBack = false
+
+    var canSwipeMusic: Bool {
+        settings.islandGestures && nowPlaying != nil && !fileDragActive && (state == .music || state == .agent)
+    }
+
+    func swipe(_ action: IslandSwipe.Action) {
+        switch action {
+        case .next, .previous:
+            coverTurnsBack = action == .previous
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            perform(action == .next ? .next : .previous)
+        case .volume(let step):
+            guard let volume = nowPlaying?.volume else { return }
+            let new = min(100, max(0, volume + step))
+            if new != volume, new == 0 || new == 100 {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            }
+            setVolume(new)
+            if !turningVolume { withAnimation(Self.spring) { turningVolume = true } }
+            volumeRest?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated { withAnimation(Self.spring) { self?.turningVolume = false } }
+            }
+            volumeRest = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+        }
     }
 
     // MARK: - Spotify playlist

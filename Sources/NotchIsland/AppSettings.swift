@@ -99,6 +99,8 @@ final class AppSettings: ObservableObject {
     @Published var coverGlowBright: Bool { didSet { save(coverGlowBright, "coverGlowBright") } }
     /// On battery the colour stays but doesn't move.
     @Published var coverGlowSavesBattery: Bool { didSet { save(coverGlowSavesBattery, "coverGlowSavesBattery") } }
+    /// Two fingers over the collapsed island: next / previous track, volume.
+    @Published var islandGestures: Bool { didSet { save(islandGestures, "islandGestures") } }
     /// The line being sung (asks lrclib.net, so off until turned on).
     @Published var showLyrics: Bool { didSet { save(showLyrics, "showLyrics") } }
     /// "Лимит почти кончился" at 90 %.
@@ -132,6 +134,7 @@ final class AppSettings: ObservableObject {
         coverGlow = bool("coverGlow", true)
         coverGlowBright = bool("coverGlowBright", false)
         coverGlowSavesBattery = bool("coverGlowSavesBattery", true)
+        islandGestures = bool("islandGestures", true)
         showLyrics = bool("showLyrics", false)
         agentLimitAlert = bool("agentLimitAlert", true)
         deskWidget = bool("deskWidget", false)

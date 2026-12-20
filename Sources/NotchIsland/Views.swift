@@ -158,7 +158,12 @@ struct CompactIsland<Ears: View>: View {
         let line = model.compactLine(state)
         VStack(spacing: 0) {
             ears.frame(height: model.notchSize.height)
-            if let line {
+            if let line, let level = line.level {
+                VolumeLine(level: level, color: line.color)
+                    .padding(.horizontal, 20)
+                    .frame(width: s.width, height: IslandModel.lineHeight - 4)
+                    .transition(.opacity)
+            } else if let line {
                 Text(line.text)
                     .font(.system(size: 12.5))
                     .foregroundStyle(line.color)
@@ -171,6 +176,31 @@ struct CompactIsland<Ears: View>: View {
             }
         }
         .frame(width: s.width, height: s.height, alignment: .top)
+    }
+}
+
+/// The volume under the notch while two fingers turn it.
+private struct VolumeLine: View {
+    let level: Int
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: VolumeRow.icon(for: level)).frame(width: 16)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.18))
+                    Capsule().fill(color).frame(width: max(4, geo.size.width * Double(level) / 100))
+                }
+            }
+            .frame(height: 4)
+            Text("\(level)").monospacedDigit().frame(width: 24, alignment: .trailing)
+        }
+        .font(.system(size: 11, weight: .medium))
+        .foregroundStyle(.white.opacity(0.85))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Громкость")
+        .accessibilityValue("\(level) процентов")
     }
 }
 
@@ -246,7 +276,7 @@ struct CompactMusicView: View {
     var body: some View {
         let playing = model.nowPlaying?.isPlaying ?? false
         EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height, ears: model.ears(for: model.state)) {
-            ArtworkView(image: model.artwork, size: 24, corner: 7).opacity(playing ? 1 : 0.5)
+            FlipCover(image: model.artwork, size: 24, corner: 7, back: model.coverTurnsBack).opacity(playing ? 1 : 0.5)
         } right: {
             if model.showsPet {
                 // Its eyes bounce like equalizer bars while music plays and close on pause.
@@ -1227,6 +1257,49 @@ struct ArtworkView: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+    }
+}
+
+/// A cover that turns over when the next one arrives; until then the old one stays.
+struct FlipCover: View {
+    let image: NSImage?
+    let size: CGFloat
+    let corner: CGFloat
+    var back = false
+    @State private var shown: NSImage?
+    @State private var angle = 0.0
+
+    init(image: NSImage?, size: CGFloat, corner: CGFloat, back: Bool = false) {
+        self.image = image
+        self.size = size
+        self.corner = corner
+        self.back = back
+        _shown = State(initialValue: image)
+    }
+
+    var body: some View {
+        ArtworkView(image: shown, size: size, corner: corner)
+            .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+            .task(id: image.map(ObjectIdentifier.init)) {
+                guard image !== shown else { return }
+                // No cover yet: it is probably loading, so the placeholder waits.
+                if image == nil { try? await Task.sleep(for: .seconds(2)) }
+                guard !Task.isCancelled else { return }
+                await turn(to: image)
+            }
+    }
+
+    private func turn(to new: NSImage?) async {
+        guard !IslandModel.reduceMotion, !Snapshots.active else { shown = new; return }
+        let edge = back ? 90.0 : -90
+        withAnimation(.easeIn(duration: 0.16)) { angle = edge }
+        try? await Task.sleep(for: .seconds(0.16))
+        shown = new
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { angle = -edge }
+        // Even if another track came meanwhile the cover must not stay edge-on.
+        withAnimation(.spring(duration: 0.4, bounce: 0.3)) { angle = 0 }
     }
 }
 
