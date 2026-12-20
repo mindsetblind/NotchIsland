@@ -14,18 +14,31 @@ public enum LyricsMatch {
         return out.isEmpty ? title : out
     }
 
+    /// Spotify lists artists as "A, B", Apple Music as "A & B": the library may have either, or only A.
     public static func firstArtist(_ artist: String) -> String {
-        artist.components(separatedBy: ", ").first ?? artist
+        let cut = artist.range(of: #",\s|\s&\s|\s\(?(?:feat|ft)\.?\s"#, options: [.regularExpression, .caseInsensitive])
+        let first = cut.map { String(artist[..<$0.lowerBound]) } ?? artist
+        return first.isEmpty ? artist : first
+    }
+
+    /// How much longer than `duration` the real track may be: with crossfade on (up to 12 s) Spotify leaves
+    /// the tail out of the length it reports. The start is untouched, so the words still line up.
+    public static let spotifyCutTail = 12.0
+
+    /// Could a recording of `length` be the one the player calls `duration` long?
+    public static func fits(_ length: Double, duration: Double, cutTail: Double = 0) -> Bool {
+        length >= duration - 3 && length <= duration + 3 + cutTail
     }
 
     /// The synced words from a search answer (a JSON array) that fit this recording: same title, and the closest
-    /// length, at most 3 s off — otherwise the lines would run ahead of the voice.
-    public static func pick(from data: Data, title: String, duration: Double) -> SyncedLyrics? {
+    /// length, at most 3 s off (plus `cutTail`) — otherwise the lines would run ahead of the voice.
+    public static func pick(from data: Data, title: String, duration: Double, cutTail: Double = 0) -> SyncedLyrics? {
         guard let found = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return nil }
         let wanted = key(title)
         return found.compactMap { item -> (off: Double, lrc: String)? in
             guard let lrc = item["syncedLyrics"] as? String, let length = (item["duration"] as? NSNumber)?.doubleValue,
-                  let name = item["trackName"] as? String, key(name) == wanted, abs(length - duration) <= 3 else { return nil }
+                  let name = item["trackName"] as? String, key(name) == wanted,
+                  fits(length, duration: duration, cutTail: cutTail) else { return nil }
             return (abs(length - duration), lrc)
         }
         .sorted { $0.off < $1.off }

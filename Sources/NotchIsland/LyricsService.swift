@@ -95,20 +95,25 @@ final class LyricsService: ObservableObject {
 
     /// First this very release, then the same recording on any other album.
     private nonisolated static func find(_ np: NowPlaying) async -> Answer {
-        let exact = await ask("get", ["track_name": np.title, "artist_name": np.artist, "album_name": np.album,
-                                      "duration": String(Int(np.duration.rounded()))])
+        let cutTail = np.source == .spotify ? LyricsMatch.spotifyCutTail : 0
+        // No length in the question: the library wants it to the second, and the player's may be cut.
+        let exact = await ask("get", ["track_name": np.title, "artist_name": np.artist, "album_name": np.album])
         if let data = exact.data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let length = (json["duration"] as? NSNumber)?.doubleValue,
+           LyricsMatch.fits(length, duration: np.duration, cutTail: cutTail),
            let lyrics = (json["syncedLyrics"] as? String).flatMap(SyncedLyrics.init(lrc:)) {
             debugLog("lyrics: found by album")
             return .found(lyrics)
         }
         let search = await ask("search", ["track_name": LyricsMatch.cleanTitle(np.title), "artist_name": LyricsMatch.firstArtist(np.artist)])
-        if let data = search.data, let lyrics = LyricsMatch.pick(from: data, title: np.title, duration: np.duration) {
+        if let data = search.data, let lyrics = LyricsMatch.pick(from: data, title: np.title, duration: np.duration, cutTail: cutTail) {
             debugLog("lyrics: found by search")
             return .found(lyrics)
         }
-        debugLog("lyrics: \(search.answered ? "none for this track" : "no answer, will retry")")
-        return search.answered ? .missing : .offline
+        // The library drops some requests: "no words" only counts when both questions were answered.
+        let answered = exact.answered && search.answered
+        debugLog("lyrics: \(answered ? "none for this track" : "no answer, will retry")")
+        return answered ? .missing : .offline
     }
 
     private nonisolated static func ask(_ path: String, _ query: [String: String]) async -> (data: Data?, answered: Bool) {

@@ -26,6 +26,30 @@ struct LyricsMatchTests {
         #expect(LyricsMatch.pick(from: Data("{}".utf8), title: "Song", duration: 200) == nil)
     }
 
+    /// With crossfade on, Spotify reports every track 5.6 s shorter than it is ("Замок": 213.5 instead of 219.1).
+    @Test func findsWordsWhenThePlayerCutsTheTail() throws {
+        func data(_ lengths: [Double]) throws -> Data {
+            try JSONSerialization.data(withJSONObject: lengths.map {
+                ["trackName": "Замок", "duration": $0, "syncedLyrics": "[00:01.00] \($0)"] as [String: Any]
+            })
+        }
+        let pick = { (lengths: [Double], cut: Double) in
+            LyricsMatch.pick(from: try data(lengths), title: "Замок", duration: 213.495, cutTail: cut)?.line(at: 2)
+        }
+        #expect(try pick([219], 12) == "219.0")
+        #expect(try pick([219], 0) == nil)
+        #expect(try pick([205], 12) == nil)          // a shorter recording is another one
+        #expect(try pick([240], 12) == nil)
+        #expect(try pick([219, 214], 12) == "214.0") // the same length still wins
+    }
+
+    @Test func takesTheFirstOfSeveralArtists() {
+        #expect(LyricsMatch.firstArtist("Bladee, Yung Lean") == "Bladee")
+        #expect(LyricsMatch.firstArtist("Bladee & Mechatok") == "Bladee")
+        #expect(LyricsMatch.firstArtist("Young Thug feat. Gunna") == "Young Thug")
+        #expect(LyricsMatch.firstArtist("Thomas Mraz") == "Thomas Mraz")
+    }
+
     @Test func shortPausesKeepTheLine() throws {
         let lyrics = try #require(SyncedLyrics(lrc: "[00:10.00] one\n[00:12.00]\n[00:15.00] two\n[00:18.00]\n[00:40.00] three"))
         #expect(lyrics.line(at: 13) == "one")
