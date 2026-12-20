@@ -123,4 +123,25 @@ import Testing
         #expect(s.add("C") == .bumped)
         #expect(s.items.map(\.text) == ["C"])
     }
+
+    @MainActor @Test func everyUnreadableHistoryIsKept() throws {
+        let dir = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("clip.json")
+        func kept() throws -> Set<String> {
+            Set(try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+                .filter { $0.lastPathComponent.contains("unreadable") }.map { try String(contentsOf: $0, encoding: .utf8) })
+        }
+        for i in 1...2 {
+            try Data("bad\(i)".utf8).write(to: file)
+            _ = ClipboardStore(fileURL: file)
+        }
+        #expect(try kept() == ["bad1", "bad2"])
+        for i in 3...8 {
+            try Data("bad\(i)".utf8).write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(Double(i))], ofItemAtPath: file.path)
+            _ = ClipboardStore(fileURL: file)
+        }
+        #expect(try kept() == ["bad6", "bad7", "bad8"])
+    }
 }

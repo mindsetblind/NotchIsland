@@ -186,11 +186,24 @@ public final class ClipboardStore: ObservableObject {
             items = try JSONDecoder.clipboard.decode(FileFormat.self, from: data).items
         } catch {
             // Never silently destroy history: keep the unreadable file next to the new one.
-            let aside = fileURL.deletingPathExtension().appendingPathExtension("unreadable.json")
-            try? FileManager.default.removeItem(at: aside)
-            try? FileManager.default.moveItem(at: fileURL, to: aside)
+            _ = try? FreeName.place(fileURL, as: Self.asideBase(fileURL), "json")
+            for old in Self.setAside(of: fileURL).dropFirst(Self.keptUnreadable) { try? FileManager.default.removeItem(at: old) }
             items = []
         }
+    }
+
+    private static let keptUnreadable = 3
+
+    private static func asideBase(_ file: URL) -> URL { file.deletingPathExtension().appendingPathExtension("unreadable") }
+
+    /// Unreadable histories kept next to the file, newest first.
+    private static func setAside(of file: URL) -> [URL] {
+        let name = NSRegularExpression.escapedPattern(for: asideBase(file).lastPathComponent)
+        let all = (try? FileManager.default.contentsOfDirectory(at: file.deletingLastPathComponent(),
+                                                                includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        func date(_ url: URL) -> Date { (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast }
+        return all.filter { $0.lastPathComponent.range(of: "^\(name)( \\d+)?\\.json$", options: .regularExpression) != nil }
+            .sorted { date($0) > date($1) }
     }
 
     private func sortItems() {
