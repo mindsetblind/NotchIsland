@@ -279,6 +279,10 @@ struct InteractivePet: View {
     @State private var gaze: CGFloat?
     @State private var reaction: PetMood?
     @State private var strokes: [Date] = []
+    @State private var hand = Hand()
+
+    /// Not a value in `@State`: the pointer moves far more often than the view has to change.
+    private final class Hand { var strokes = StrokeDetector(); var last = Date.distantPast }
     @State private var resetTask: Task<Void, Never>?
 
     var body: some View {
@@ -290,9 +294,12 @@ struct InteractivePet: View {
                     switch phase {
                     case .active(let p):
                         let raw = (p.x - geo.size.width / 2) / (geo.size.width / 2)
-                        gaze = (max(-1, min(1, raw)) * 4).rounded() / 4
+                        let side = (max(-1, min(1, raw)) * 4).rounded() / 4
+                        if side != gaze { gaze = side }
+                        if hand.strokes.move(x: p.x, at: Date()) { stroke() }
                     case .ended:
                         gaze = nil
+                        hand.strokes.leave()
                     }
                 }
                 .onTapGesture { pet() }
@@ -302,15 +309,27 @@ struct InteractivePet: View {
         }
     }
 
-    /// One stroke: a happy wave; four strokes within a few seconds: a little dance.
+    /// Stroked with the pointer: squints and blushes until the hand stops.
+    private func stroke() {
+        guard reaction != .petted || Date().timeIntervalSince(hand.last) > 0.3 else { return }
+        if reaction != .petted { Usage.track(.catPetted); reaction = .petted }
+        hand.last = Date()
+        rest(after: 1.2)
+    }
+
+    /// One click: a happy wave; four strokes within a few seconds: a little dance.
     private func pet() {
         Usage.track(.catPetted)
         let now = Date()
         strokes = strokes.filter { now.timeIntervalSince($0) < 3 } + [now]
         reaction = strokes.count >= 4 ? .dancing : .happy
+        rest(after: reaction == .dancing ? 3 : 1.8)
+    }
+
+    private func rest(after seconds: Double) {
         resetTask?.cancel()
         resetTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(reaction == .dancing ? 3 : 1.8))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             reaction = nil
             strokes = []

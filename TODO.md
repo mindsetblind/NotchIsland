@@ -112,20 +112,20 @@
 
 ### Оптимизация
 
-- [ ] **Икосаэдр рендерится 30 кадров/с постоянно** — `Sources/NotchIsland/IcosaPet.swift:726`.
+- [x] **Икосаэдр рендерится 30 кадров/с постоянно** — `Sources/NotchIsland/IcosaPet.swift:726`.
   `rendersContinuously = true`, MSAA 4x, без паузы во сне питомца, при погашенном экране или перекрытом окне. Вероятно, главный потребитель энергии.
   Исправление: снижать частоту в покое, пауза по `occlusionState`, `screensDidSleep` и в режиме энергосбережения.
 
-- [ ] **Кнопка Станции опрашивает Bluetooth при каждой перерисовке** — `Sources/NotchIsland/Views.swift:1425`, `HomePanel.swift:582`, `SpeakerLink.swift:106`.
+- [x] **Кнопка Станции опрашивает Bluetooth при каждой перерисовке** — `Sources/NotchIsland/Views.swift:1425`, `HomePanel.swift:582`, `SpeakerLink.swift:106`.
   `isAvailable` и `isActive` каждый раз вызывают `IOBluetoothDevice.pairedDevices()` и перебор аудиоустройств. Кэшировать и обновлять по событиям.
 
-- [ ] **`debugLog` пишет в файл синхронно** — `Sources/NotchIsland/SpotifyWeb.swift:556`.
+- [x] **`debugLog` пишет в файл синхронно** — `Sources/NotchIsland/SpotifyWeb.swift:556`.
   На каждое событие: `stat`, открытие файла, новый `ISO8601DateFormatter`, в том числе на главном потоке при каждом вызове инструмента Claude. Сделать одну последовательную очередь с открытым дескриптором.
 
-- [ ] **Кэш скомпилированных AppleScript растёт без ограничения** — `Sources/NotchIsland/Services.swift:87`.
+- [x] **Кэш скомпилированных AppleScript растёт без ограничения** — `Sources/NotchIsland/Services.swift:87`.
   По записи на каждый трек (`playMusicTrack`, `playSpotifyScript`). Не кэшировать скрипты с подставленными значениями.
 
-- [ ] `AppSettings.supportDir` создаёт каталог при каждом обращении — `Sources/NotchIsland/AppSettings.swift:175`.
+- [x] `AppSettings.supportDir` создаёт каталог при каждом обращении — `Sources/NotchIsland/AppSettings.swift:175`.
 
 ### Процесс
 

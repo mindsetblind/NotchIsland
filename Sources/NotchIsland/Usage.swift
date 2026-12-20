@@ -8,7 +8,7 @@ enum UsageEvent: String, CaseIterable {
     case islandOpenedClick, islandOpenedHover, islandOpenedHotKey
     case tabMusic, tabShelf, tabClipboard, tabAgents, tabTools
     // Music
-    case musicControl, playlistOpened, trackChosen
+    case musicControl, playlistOpened, trackChosen, musicWeekOpened
     // Files
     case shelfAdded, shelfConverted, airDrop, portalReceived
     // Tools
@@ -29,7 +29,7 @@ enum UsageEvent: String, CaseIterable {
         switch self {
         case .islandOpenedClick, .islandOpenedHover, .islandOpenedHotKey, .tabMusic, .tabShelf,
              .tabClipboard, .tabAgents, .tabTools: return .island
-        case .musicControl, .playlistOpened, .trackChosen: return .music
+        case .musicControl, .playlistOpened, .trackChosen, .musicWeekOpened: return .music
         case .shelfAdded, .shelfConverted, .airDrop, .portalReceived: return .files
         case .colorPicked, .cleaningStarted, .homeOpened, .lampToggled, .speakerConnected: return .tools
         case .clipboardCopied, .clipboardSearchOpened: return .clipboard
@@ -51,6 +51,7 @@ enum UsageEvent: String, CaseIterable {
         case .tabTools: return "Вкладка «Инструменты»"
         case .musicControl: return "Пауза / следующий / предыдущий"
         case .playlistOpened: return "Открыл плейлист"
+        case .musicWeekOpened: return "Музыка за неделю"
         case .trackChosen: return "Выбрал трек в плейлисте"
         case .shelfAdded: return "Положил файл на полку"
         case .shelfConverted: return "Конвертировал файл"

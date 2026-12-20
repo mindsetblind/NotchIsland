@@ -109,7 +109,10 @@ final class IslandModel: ObservableObject {
     @Published private(set) var battery = Battery.read()
 
     // Spotify playlist panel
-    @Published private(set) var showPlaylist = false
+    /// What opens under the Home card.
+    enum HomePanel { case playlist, week }
+    @Published private(set) var homePanel: HomePanel?
+    var showPlaylist: Bool { homePanel == .playlist }
     @Published private(set) var playlist: PlaybackContext?
     @Published private(set) var playlistLoading = false
     @Published private(set) var playlistError: String?
@@ -314,7 +317,7 @@ final class IslandModel: ObservableObject {
         case .permission: return CGSize(width: max(480, notchSize.width + 290), height: notchSize.height + 118)
         case .expanded: return CGSize(width: Self.expandedWidth,
                                      height: notchSize.height + 2 * Self.contentTop + Self.cardHeight + Self.tabBarHeight + Self.contentBottom
-                                        + (selectedTab == .music && showPlaylist ? Self.playlistHeight + Self.contentBottom : 0))
+                                        + (selectedTab == .music && homePanel != nil ? Self.playlistHeight + Self.contentBottom : 0))
         }
     }
 
@@ -343,12 +346,17 @@ final class IslandModel: ObservableObject {
     struct CompactLine: Equatable {
         let text: String
         let color: Color
+        /// The volume while it is being turned: drawn as a bar instead of the text.
+        var level: Int? = nil
     }
 
     func compactLine(_ state: IslandState) -> CompactLine? {
         let quiet = Color.white.opacity(0.85)
         switch (state, currentActivity) {
         case (.music, _), (.agent, _):
+            if turningVolume, let volume = nowPlaying?.volume {
+                return CompactLine(text: "volume", color: Color(coverPalette.soft), level: volume)
+            }
             // The track's name only under the pointer — with "open on hover" the whole island opens instead.
             if let np = nowPlaying, np.isPlaying || state == .music {
                 if hoverHint, settings.openMode == .click {
@@ -391,11 +399,15 @@ final class IslandModel: ObservableObject {
     }
 
     private func watchPowerAndLock() {
-        let dnc = DistributedNotificationCenter.default()
-        for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
-            dnc.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.screenLocked = locked }
-            }
+        ScreenRest.onChange { [weak self] resting in
+            guard let self else { return }
+            self.screenLocked = resting
+            self.timers.forEach { $0.invalidate() }
+            self.timers = []
+            guard !resting else { return }
+            self.startTimers()
+            self.refreshMedia()
+            self.checkPetMood()
         }
         NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled }
@@ -412,6 +424,12 @@ final class IslandModel: ObservableObject {
 
     // MARK: - Likes
 
+    /// A track you like has come on: the pet is in love for a moment.
+    private func foundLiked(_ value: Bool?) {
+        liked = value
+        if value == true, nowPlaying?.isPlaying == true { react(.loving, for: 2.5) }
+    }
+
     private func refreshLiked() {
         liked = nil
         guard let np = nowPlaying else { return }
@@ -422,12 +440,12 @@ final class IslandModel: ObservableObject {
             guard let uri = np.trackURI, uri.hasPrefix("spotify:track:"), spotifyLoggedIn else { return }
             Task { @MainActor in
                 let value = try? await spotify.isLiked(uri)
-                if nowPlaying?.trackKey == key { liked = value ?? nil }
+                if nowPlaying?.trackKey == key { foundLiked(value ?? nil) }
             }
         case .music:
             Task { @MainActor in
                 let value = await media.musicLiked()
-                if nowPlaying?.trackKey == key { liked = value }
+                if nowPlaying?.trackKey == key { foundLiked(value) }
             }
         }
     }
@@ -454,7 +472,7 @@ final class IslandModel: ObservableObject {
             }
         }
         withAnimation(Self.spring) { liked = on }
-        if on { react(.happy, for: 2.5) }
+        if on { react(.loving, for: 2.5) }
     }
 
     // MARK: - Pet (always visible right of the notch)
@@ -481,6 +499,7 @@ final class IslandModel: ObservableObject {
     var petMood: PetMood {
         // Shelf story: mouth open while a file is dragged, chewing when it lands, full cheeks while it sits there.
         if fileDragActive { return .hungry }
+        if Date() < pettedUntil { return .petted }
         if Date() < munchUntil { return .munching }
         if claude.isAnyWaiting { return .attention }
         if claude.isAnyWorking { return .working }
@@ -488,7 +507,7 @@ final class IslandModel: ObservableObject {
         // frozen in ^ ^ for that long stops blinking, dancing and sleeping.
         if let r = reaction, Date() >= r.from, Date() < r.until { return r.mood }
         // Music beats a full mouth (the shelf may stay full for days); a full mouth beats a nap.
-        if nowPlaying?.isPlaying == true { return .dancing }
+        if nowPlaying?.isPlaying == true { return lyrics.chorus ? .raving : .dancing }
         if !shelf.isEmpty { return .full }
         if isSleepy { return .sleeping }
         return .idle
@@ -523,6 +542,31 @@ final class IslandModel: ObservableObject {
         return set
     }
 
+    private var strokes = StrokeDetector()
+    private var pettedUntil = Date.distantPast
+
+    /// The pointer moves over the pet beside the notch; nil = it left.
+    func strokePet(x: CGFloat?) {
+        guard let x else { return strokes.leave() }
+        guard strokes.move(x: x, at: Date()) else { return }
+        let already = Date() < pettedUntil
+        pettedUntil = Date().addingTimeInterval(1.2)
+        guard !already else { return }
+        Usage.track(.catPetted)
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        objectWillChange.send()
+        settlePet()
+    }
+
+    private func settlePet() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.1, pettedUntil.timeIntervalSinceNow + 0.05)) { [weak self] in
+            guard let self else { return }
+            if Date() < self.pettedUntil { self.settlePet() } else { self.objectWillChange.send() }
+        }
+    }
+
+    private var longWork = LongWork()
+
     /// The cat chews for a moment after a file lands on the shelf.
     private var munchUntil = Date.distantPast
     private func munch() {
@@ -531,9 +575,13 @@ final class IslandModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.55) { [weak self] in self?.objectWillChange.send() }
     }
 
+    private static var idleSeconds: TimeInterval {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+    }
+
     /// Nobody has touched the Mac for 5 minutes, or it's the middle of the night.
     private var isSleepy: Bool {
-        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        let idle = Self.idleSeconds
         if idle > 5 * 60 { return true }
         guard settings.petSleepsAtNight else { return false }
         // At night it dozes off sooner — but not while you're actually using the Mac.
@@ -564,6 +612,7 @@ final class IslandModel: ObservableObject {
 
     /// Moods that change with time (sleep) don't trigger a re-render by themselves — check now and then.
     private func checkPetMood() {
+        if longWork.check(idle: Self.idleSeconds, at: Date()) { react(.waking, for: 2.8) }   // a yawn: time for a break
         let mood = petMood
         guard mood != lastPetMood else { return }
         lastPetMood = mood
@@ -578,6 +627,17 @@ final class IslandModel: ObservableObject {
 
     func start() {
         claude.start()
+        // A sound played on the shelf shouldn't compete with the music.
+        ShelfPlayer.shared.onStart = { [weak self] in
+            guard let self, let np = self.nowPlaying, np.isPlaying, self.settings.onePlayerAtATime else { return }
+            self.pausedForShelf = np.source
+            self.perform(.playPause)
+        }
+        ShelfPlayer.shared.onStop = { [weak self] in
+            guard let self, let source = self.pausedForShelf else { return }
+            self.pausedForShelf = nil
+            if self.nowPlaying?.source == source, self.nowPlaying?.isPlaying == false { self.perform(.playPause) }
+        }
         developer.attach(to: self)
         startEventServer()
         loadShelf()
@@ -598,11 +658,20 @@ final class IslandModel: ObservableObject {
                                                       detail: "\(limit.usedPercent)%", tab: .agents, agent: agent)), duration: 5)
         }
         AgentHistoryStore.shared.start()
+        startTimers()
+    }
+
+    /// Stopped while the display is off or the Mac is locked (see watchPowerAndLock).
+    private func startTimers() {
         let mood = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkPetMood() }
         }
         mood.tolerance = 1
-        timers.append(mood)
+        let poll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pollMediaIfDue() }
+        }
+        poll.tolerance = 0.3
+        timers = [mood, poll]
     }
 
     // MARK: - Local events (Claude Code hooks + Developer Mode)
@@ -653,11 +722,6 @@ final class IslandModel: ObservableObject {
         // Videos in a browser (YouTube): the bridge pushes every change, no polling needed.
         media.browser.onChange = { [weak self] in self?.mediaDidNotify() }
         media.browser.start()
-        let poll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.pollMediaIfDue() }
-        }
-        poll.tolerance = 0.3
-        timers.append(poll)
     }
 
     /// Coalesces bursts (Spotify sends several notifications per track change).
@@ -705,14 +769,15 @@ final class IslandModel: ObservableObject {
         if value {
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
             AgentHistoryStore.shared.refresh()
-            if let tab = liveTab() { selectedTab = tab; if tab != .music { showPlaylist = false } }
+            if let tab = liveTab() { selectedTab = tab; if tab != .music { homePanel = nil } }
             if !visibleTabs.contains(selectedTab) { selectedTab = .music }
         }
         withAnimation(value ? Self.open : Self.close) {
             hovering = value
             hoverHint = false
-            if !value { showPlaylist = false; pinnedOpen = false }
+            if !value { homePanel = nil; pinnedOpen = false }
         }
+        if !value { ShelfPlayer.shared.stop() }
     }
 
     /// Next (+1) or previous (-1) tab — a two-finger swipe on the open island.
@@ -735,7 +800,7 @@ final class IslandModel: ObservableObject {
         }
         withAnimation(Self.spring) {
             selectedTab = tab
-            if tab != .music { showPlaylist = false }
+            if tab != .music { homePanel = nil }
         }
         UserDefaults.standard.set(tab.rawValue, forKey: "selectedTab")
     }
@@ -767,6 +832,7 @@ final class IslandModel: ObservableObject {
     /// After sleep: state polled from the outside world may be stale.
     func systemDidWake() {
         react(.waking, for: 2.6)
+        MusicDiary.shared.macWoke()
         refreshMedia()
         refreshBattery()
         checkPetMood()
@@ -942,10 +1008,11 @@ final class IslandModel: ObservableObject {
                 np = p
             }
         }
+        MusicDiary.shared.heard(np)
         if np != nowPlaying {
             withAnimation(Self.spring) {
                 nowPlaying = np
-                if np?.source == .youtube { showPlaylist = false }
+                if np?.source == .youtube, showPlaylist { homePanel = nil }
             }
         }
         guard let np else {
@@ -1032,6 +1099,43 @@ final class IslandModel: ObservableObject {
         nowPlaying = np
     }
 
+    // MARK: - Swipes over the collapsed island
+
+    private var pausedForShelf: MediaSource?
+
+    /// The volume bar under the notch, shown while it is turned and for a moment after.
+    @Published private(set) var turningVolume = false
+    private var volumeRest: DispatchWorkItem?
+    /// Which way the next cover turns over.
+    private(set) var coverTurnsBack = false
+
+    var canSwipeMusic: Bool {
+        settings.islandGestures && nowPlaying != nil && !fileDragActive && (state == .music || state == .agent)
+    }
+
+    func swipe(_ action: IslandSwipe.Action) {
+        switch action {
+        case .next, .previous:
+            coverTurnsBack = action == .previous
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            perform(action == .next ? .next : .previous)
+        case .volume(let step):
+            guard let volume = nowPlaying?.volume else { return }
+            let new = min(100, max(0, volume + step))
+            if new != volume, new == 0 || new == 100 {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            }
+            setVolume(new)
+            if !turningVolume { withAnimation(Self.spring) { turningVolume = true } }
+            volumeRest?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated { withAnimation(Self.spring) { self?.turningVolume = false } }
+            }
+            volumeRest = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+        }
+    }
+
     // MARK: - Spotify playlist
 
     /// Finds the playing track in a list: by ID, by the ID Spotify relinked it from, then by title.
@@ -1045,8 +1149,13 @@ final class IslandModel: ObservableObject {
 
     func togglePlaylist() {
         if !showPlaylist { Usage.track(.playlistOpened) }
-        withAnimation(Self.open) { showPlaylist.toggle() }
+        withAnimation(Self.open) { homePanel = showPlaylist ? nil : .playlist }
         if showPlaylist { loadPlaylist(onlyIfStale: true) }
+    }
+
+    func toggleWeek() {
+        if homePanel != .week { Usage.track(.musicWeekOpened) }
+        withAnimation(Self.open) { homePanel = homePanel == .week ? nil : .week }
     }
 
     func loadPlaylist(onlyIfStale: Bool = false) {
@@ -1256,14 +1365,19 @@ final class IslandModel: ObservableObject {
     }
 
     func removeFromShelf(_ url: URL) {
+        if ShelfPlayer.shared.url == url { ShelfPlayer.shared.stop() }
         withAnimation(Self.spring) { shelf.removeAll { $0 == url } }
         saveShelf()
     }
 
     func clearShelf() {
+        ShelfPlayer.shared.stop()
         withAnimation(Self.spring) { shelf.removeAll() }
         saveShelf()
     }
+
+    /// Without touching the real player.
+    func showVolumeForSnapshots(_ on: Bool) { turningVolume = on }
 
     /// Snapshot mode only: fill lists with sample data without touching what's saved.
     func fillMusicForSnapshots(_ np: NowPlaying?, cover: NSImage?, liked: Bool? = nil) {

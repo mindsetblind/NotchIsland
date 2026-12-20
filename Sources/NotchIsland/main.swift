@@ -38,9 +38,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private enum SwipeMode { case undecided, tabs, pass }
     private var swipeMode = SwipeMode.undecided
 
+    /// A swipe that began over the collapsed island; nil between gestures.
+    private var islandSwipe: IslandSwipe?
+
+    /// Two fingers over the collapsed island: sideways changes the track, up and down its volume.
+    private func handleCollapsedSwipe(_ event: NSEvent) -> NSEvent? {
+        if event.phase == .began {
+            islandSwipe = model.canSwipeMusic && islandRect(padding: 8).contains(NSEvent.mouseLocation) ? IslandSwipe() : nil
+        }
+        guard islandSwipe != nil else { return event }
+        if event.phase == .began || event.phase == .changed {
+            // Where the fingers went, whatever the "natural scrolling" setting.
+            let natural: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
+            if let action = islandSwipe?.move(dx: event.scrollingDeltaX * natural, dy: -event.scrollingDeltaY * natural) {
+                model.swipe(action)
+            }
+        } else if event.phase == .ended || event.phase == .cancelled {
+            islandSwipe = nil
+            enteredAt = nil      // "open on hover" counts from here
+            trackMouse()
+        }
+        return nil
+    }
+
     /// Trackpad swipe → neighbouring tab, once per gesture. Returns the event to deliver (nil = swallowed).
     private func handleSwipe(_ event: NSEvent) -> NSEvent? {
-        guard model.isExpanded, model.state == .expanded, event.hasPreciseScrollingDeltas else { return event }
+        guard event.hasPreciseScrollingDeltas else { return event }
+        if !model.isExpanded || islandSwipe != nil { return handleCollapsedSwipe(event) }
+        guard model.state == .expanded else { return event }
         if event.phase == .began {
             swipeDX = 0; swipeDY = 0; swipeDone = false; swipeMode = .undecided
             swipeRow = sidewaysRow(at: event.locationInWindow)
@@ -140,10 +165,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // After sleep, a display may come back with another ID/frame, and the window server may have
         // reshuffled windows: lay out again and make sure the panel is ordered in.
         let ws = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
-                     NSWorkspace.activeSpaceDidChangeNotification] {
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             ws.addObserver(self, selector: #selector(systemDidWake), name: name, object: nil)
         }
+        ws.addObserver(self, selector: #selector(spaceDidChange), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
 
         // React to real mouse movement instead of polling: zero work while the mouse is still.
         NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
@@ -280,6 +305,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !panel.isVisible { panel.orderFrontRegardless() }
     }
 
+    /// Another desktop: only the window matters, nothing in the world has changed.
+    @objc private func spaceDidChange() {
+        layoutPanel()
+        panel.orderFrontRegardless()
+    }
+
     @objc private func systemDidWake() {
         layoutPanel()
         panel.orderFrontRegardless()
@@ -329,6 +360,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let earStart = model.notchSize.width / 2 + (model.state == .idle ? 0 : EarsLayout<EmptyView, EmptyView>.notchGap)
         let faceX = screen.frame.midX + (earStart + rightEdge) / 2
         let fromTop = screen.frame.maxY - mouse.y
+        let touches = abs(mouse.x - faceX) < 24 && fromTop <= model.notchSize.height + 2
+        model.strokePet(x: touches ? mouse.x : nil)
         guard fromTop < 260 else { return model.setPetGaze(nil) }
         let raw = max(-1, min(1, (mouse.x - faceX) / 220))
         model.setPetGaze((raw * 4).rounded() / 4)   // quarter steps: no re-render on every pixel
@@ -352,6 +385,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let mouse = NSEvent.mouseLocation
         followMouseToAnotherDisplay(mouse)
         guard let screen = targetScreen else { return }
+        // Most of the time the pointer is nowhere near: nothing to work out then.
+        if screen.frame.maxY - mouse.y > 300, !model.isExpanded, !model.fileDragActive, !model.hoverHint,
+           !pointerOnIsland, enteredAt == nil, panel.ignoresMouseEvents {
+            return model.setPetGaze(nil)
+        }
         updatePetGaze(mouse: mouse, screen: screen)
 
         if model.fileDragActive {
@@ -363,7 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let inside = islandRect(padding: model.isExpanded ? 4 : 8).contains(mouse)
-        panel.ignoresMouseEvents = !inside
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
         pointerOnIsland = inside
 
         let now = Date()
@@ -376,9 +414,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // "Hover" mode: it opens after resting on it briefly.
                 model.setHoverHint(true)
                 if enteredAt == nil { enteredAt = now }
-                if opensOnHover, now.timeIntervalSince(enteredAt!) > 0.15 { Usage.track(.islandOpenedHover); model.setHovering(true) }
+                if opensOnHover, islandSwipe == nil, now.timeIntervalSince(enteredAt!) > 0.15 { Usage.track(.islandOpenedHover); model.setHovering(true) }
             }
         } else {
+            islandSwipe = nil
             enteredAt = nil
             model.setHoverHint(false)
             if model.isExpanded && !model.dragOutActive && !model.pinnedOpen {
@@ -408,6 +447,7 @@ MainActor.assumeIsolated {
     PortalCapture.runIfRequested()
     TabsCapture.runIfRequested()
     ConvertCheck.runIfRequested()
+    AudioCheck.runIfRequested()
     GazeBenchmark.runIfRequested()
     GlowBenchmark.runIfRequested()
     StatesBenchmark.runIfRequested()

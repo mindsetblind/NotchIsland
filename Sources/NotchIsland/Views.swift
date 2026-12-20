@@ -158,7 +158,12 @@ struct CompactIsland<Ears: View>: View {
         let line = model.compactLine(state)
         VStack(spacing: 0) {
             ears.frame(height: model.notchSize.height)
-            if let line {
+            if let line, let level = line.level {
+                VolumeLine(level: level, color: line.color)
+                    .padding(.horizontal, 20)
+                    .frame(width: s.width, height: IslandModel.lineHeight - 4)
+                    .transition(.opacity)
+            } else if let line {
                 Text(line.text)
                     .font(.system(size: 12.5))
                     .foregroundStyle(line.color)
@@ -171,6 +176,31 @@ struct CompactIsland<Ears: View>: View {
             }
         }
         .frame(width: s.width, height: s.height, alignment: .top)
+    }
+}
+
+/// The volume under the notch while two fingers turn it.
+private struct VolumeLine: View {
+    let level: Int
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: VolumeRow.icon(for: level)).frame(width: 16)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.18))
+                    Capsule().fill(color).frame(width: max(4, geo.size.width * Double(level) / 100))
+                }
+            }
+            .frame(height: 4)
+            Text("\(level)").monospacedDigit().frame(width: 24, alignment: .trailing)
+        }
+        .font(.system(size: 11, weight: .medium))
+        .foregroundStyle(.white.opacity(0.85))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Громкость")
+        .accessibilityValue("\(level) процентов")
     }
 }
 
@@ -246,7 +276,7 @@ struct CompactMusicView: View {
     var body: some View {
         let playing = model.nowPlaying?.isPlaying ?? false
         EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height, ears: model.ears(for: model.state)) {
-            ArtworkView(image: model.artwork, size: 24, corner: 7).opacity(playing ? 1 : 0.5)
+            FlipCover(image: model.artwork, size: 24, corner: 7, back: model.coverTurnsBack).opacity(playing ? 1 : 0.5)
         } right: {
             if model.showsPet {
                 // Its eyes bounce like equalizer bars while music plays and close on pause.
@@ -304,6 +334,12 @@ struct ExpandedView: View {
                 HStack(spacing: 2) {
                     Spacer()
                     if model.selectedTab == .clipboard, model.settings.clipboardEnabled { ClipboardHeaderButtons(model: model) }
+                    if model.selectedTab == .music, model.settings.musicDiary {
+                        IconButton(systemName: "chart.bar.fill", size: 12) { model.toggleWeek() }
+                            .foregroundStyle(model.homePanel == .week ? Color(model.coverPalette.accent) : .white.opacity(0.6))
+                            .help("Музыка за неделю")
+                            .accessibilityLabel("Музыка за неделю")
+                    }
                     IconButton(systemName: "gearshape", size: 12) { model.openSettings() }
                         .foregroundStyle(.white.opacity(0.6))
                         .help("Настройки")
@@ -339,8 +375,13 @@ struct ExpandedView: View {
                 .padding(.horizontal, IslandModel.cardInset)
                 .padding(.bottom, IslandModel.contentBottom)
 
-            if model.selectedTab == .music && model.showPlaylist {
-                PlaylistPanel(model: model)
+            if model.selectedTab == .music, let panel = model.homePanel {
+                Group {
+                    switch panel {
+                    case .playlist: PlaylistPanel(model: model)
+                    case .week: MusicWeekPanel(accent: Color(model.coverPalette.accent))
+                    }
+                }
                     .frame(height: IslandModel.playlistHeight)
                     .padding(.horizontal, IslandModel.cardInset)
                     .padding(.bottom, IslandModel.contentBottom)
@@ -673,6 +714,11 @@ struct ShelfItem: View {
     @State private var problem: String?
     /// The tools gave way to the formats.
     @State private var choosing: Bool
+    /// Set for sounds: they get a waveform, tempo and key instead of an icon.
+    @State private var sound: AudioFacts?
+    /// The tools cover the waveform only when asked for.
+    @State private var tools = false
+    @ObservedObject private var player = ShelfPlayer.shared
 
     init(model: IslandModel, url: URL, hover: Bool = false, choosing: Bool = false) {
         self.model = model
@@ -685,20 +731,34 @@ struct ShelfItem: View {
         VStack(spacing: 8) {
             ZStack {
                 RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.06))
-                FileThumbnailView(url: url, side: 84)
-                if hover || busy || problem != nil { actions.transition(.opacity) }
+                if let sound {
+                    soundCard(sound)
+                } else {
+                    FileThumbnailView(url: url, side: 84)
+                }
+                if (hover && (sound == nil || tools)) || busy || problem != nil { actions.transition(.opacity) }
             }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            Text(url.lastPathComponent).font(.system(size: 12)).lineLimit(1).truncationMode(.middle).padding(.horizontal, 4)
+            VStack(spacing: 1) {
+                Text(url.lastPathComponent).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+                if let sound { Text(sound.line).font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.6)).lineLimit(1) }
+            }
+            .padding(.horizontal, 4)
+        }
+        .task(id: url) {
+            guard ShelfAudio.isAudio(url), sound == nil else { return }
+            let facts = await ShelfAudio.facts(url)
+            if !Task.isCancelled, let facts { withAnimation(.easeOut(duration: 0.2)) { sound = facts } }
         }
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .islandCard()
         .contentShape(Rectangle())
         .scaleEffect(hover && !IslandModel.reduceMotion ? 1.01 : 1)
-        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h; if !h { problem = nil; choosing = false } } }
+        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h; if !h { problem = nil; choosing = false; tools = false } } }
         .onTapGesture(count: 2) { NSWorkspace.shared.open(url) }
         .onDrag {
+            player.stop()
             model.beginDragOut()
             // As a link to the file: handed over as contents, it lands in Finder as "PDF-документ.pdf".
             return NSItemProvider(object: url as NSURL)
@@ -715,7 +775,27 @@ struct ShelfItem: View {
             Divider()
             Button("Убрать с полки") { model.removeFromShelf(url) }
         }
-        .help(url.path)
+        .help(sound?.keyIsGuess == true && sound?.key != nil ? "\(url.path)\nТональность на слух, может быть соседняя" : url.path)
+    }
+
+    private func soundCard(_ facts: AudioFacts) -> some View {
+        let playing = player.url == url
+        return VStack(spacing: 0) {
+            SoundPreview(url: url, facts: facts, hover: hover).padding(.horizontal, 8).padding(.top, 8)
+            HStack(spacing: 0) {
+                IconButton(systemName: playing ? "stop.fill" : "play.fill", size: 11) { player.toggle(url) }
+                    .accessibilityLabel(playing ? "Остановить" : "Послушать")
+                Spacer(minLength: 0)
+                Text(AudioFacts.clock(facts.length)).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.white.opacity(0.5))
+                Spacer(minLength: 0)
+                IconButton(systemName: "ellipsis", size: 11) { withAnimation(.easeOut(duration: 0.15)) { tools = true } }
+                    .accessibilityLabel("Что сделать с файлом")
+            }
+            .foregroundStyle(.white.opacity(0.8))
+            .opacity(hover || playing ? 1 : 0.55)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 3)
+        }
     }
 
     @ViewBuilder private var actions: some View {
@@ -1227,6 +1307,49 @@ struct ArtworkView: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+    }
+}
+
+/// A cover that turns over when the next one arrives; until then the old one stays.
+struct FlipCover: View {
+    let image: NSImage?
+    let size: CGFloat
+    let corner: CGFloat
+    var back = false
+    @State private var shown: NSImage?
+    @State private var angle = 0.0
+
+    init(image: NSImage?, size: CGFloat, corner: CGFloat, back: Bool = false) {
+        self.image = image
+        self.size = size
+        self.corner = corner
+        self.back = back
+        _shown = State(initialValue: image)
+    }
+
+    var body: some View {
+        ArtworkView(image: shown, size: size, corner: corner)
+            .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+            .task(id: image.map(ObjectIdentifier.init)) {
+                guard image !== shown else { return }
+                // No cover yet: it is probably loading, so the placeholder waits.
+                if image == nil { try? await Task.sleep(for: .seconds(2)) }
+                guard !Task.isCancelled else { return }
+                await turn(to: image)
+            }
+    }
+
+    private func turn(to new: NSImage?) async {
+        guard !IslandModel.reduceMotion, !Snapshots.active else { shown = new; return }
+        let edge = back ? 90.0 : -90
+        withAnimation(.easeIn(duration: 0.16)) { angle = edge }
+        try? await Task.sleep(for: .seconds(0.16))
+        shown = new
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { angle = -edge }
+        // Even if another track came meanwhile the cover must not stay edge-on.
+        withAnimation(.spring(duration: 0.4, bounce: 0.3)) { angle = 0 }
     }
 }
 

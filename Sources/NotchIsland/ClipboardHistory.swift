@@ -50,7 +50,25 @@ final class ClipboardHistory: ObservableObject {
         observer = settings.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.apply() } }
         }
+        ScreenRest.onChange { [weak self] resting in
+            guard let self, self.isCollecting else { return }
+            if resting {
+                self.poll()   // what was copied just before
+                self.timer?.invalidate()
+                self.timer = nil
+            } else if self.timer == nil {
+                self.startPolling()
+            }
+        }
         apply()
+    }
+
+    private func startPolling() {
+        let t = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
+        t.tolerance = 0.5
+        timer = t
     }
 
     var isCollecting: Bool { settings.clipboardEnabled && !settings.clipboardPaused }
@@ -67,20 +85,17 @@ final class ClipboardHistory: ObservableObject {
         let file = settings.clipboardPersist ? Self.fileURL : nil
         if store.fileURL != file { store.fileURL = file }
 
-        if isCollecting, timer == nil {
+        if isCollecting, timer == nil, !ScreenRest.isResting {
             // Whatever was on the clipboard before collecting started isn't recorded.
             lastChange = NSPasteboard.general.changeCount
-            let t = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.poll() }
-            }
-            t.tolerance = 0.5
-            timer = t
+            startPolling()
+            pruneTimer?.invalidate()
             let p = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.store.prune() }
             }
             p.tolerance = 300
             pruneTimer = p
-        } else if !isCollecting, timer != nil {
+        } else if !isCollecting, pruneTimer != nil {
             timer?.invalidate()
             timer = nil
             pruneTimer?.invalidate()

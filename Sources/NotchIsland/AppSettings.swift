@@ -99,6 +99,10 @@ final class AppSettings: ObservableObject {
     @Published var coverGlowBright: Bool { didSet { save(coverGlowBright, "coverGlowBright") } }
     /// On battery the colour stays but doesn't move.
     @Published var coverGlowSavesBattery: Bool { didSet { save(coverGlowSavesBattery, "coverGlowSavesBattery") } }
+    /// Two fingers over the collapsed island: next / previous track, volume.
+    @Published var islandGestures: Bool { didSet { save(islandGestures, "islandGestures") } }
+    /// Remember what played, for "Музыка за неделю".
+    @Published var musicDiary: Bool { didSet { save(musicDiary, "musicDiary") } }
     /// The line being sung (asks lrclib.net, so off until turned on).
     @Published var showLyrics: Bool { didSet { save(showLyrics, "showLyrics") } }
     /// "Лимит почти кончился" at 90 %.
@@ -132,6 +136,8 @@ final class AppSettings: ObservableObject {
         coverGlow = bool("coverGlow", true)
         coverGlowBright = bool("coverGlowBright", false)
         coverGlowSavesBattery = bool("coverGlowSavesBattery", true)
+        islandGestures = bool("islandGestures", true)
+        musicDiary = bool("musicDiary", true)
         showLyrics = bool("showLyrics", false)
         agentLimitAlert = bool("agentLimitAlert", true)
         deskWidget = bool("deskWidget", false)
@@ -207,12 +213,12 @@ final class AppSettings: ObservableObject {
 
     // MARK: Placeholder picture
 
-    static var supportDir: URL {
+    static let supportDir: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("NotchIsland", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
-    }
+    }()
 
     private static var customPlaceholderURL: URL { supportDir.appendingPathComponent("placeholder-picture") }
 

@@ -487,7 +487,7 @@ enum TabsCapture {
             ClipItem(text: "#3A7BD5", kind: .text, copiedAt: now.addingTimeInterval(-7200)),
         ])
 
-        let size = CGSize(width: 900, height: 340)
+        let size = CGSize(width: 900, height: 560)
         let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: size.width, height: size.height),
                               styleMask: .borderless, backing: .buffered, defer: false)
         var host: NSView = NSHostingView(rootView: IslandView(model: model).frame(width: size.width, height: size.height, alignment: .top)
@@ -515,6 +515,9 @@ enum TabsCapture {
         // Collapsed.
         model.fillMusicForSnapshots(np, cover: cover, liked: true)
         shot("small-music")
+        model.showVolumeForSnapshots(true)
+        shot("small-volume")
+        model.showVolumeForSnapshots(false)
         model.setHoverHint(true)
         shot("small-music-hover")
         model.setHoverHint(false)
@@ -544,6 +547,18 @@ enum TabsCapture {
         shot("small-device")
         pump(2.5)
 
+        // The pet's newer moods, big and as beside the notch.
+        let island = window.contentView!
+        let moods: [PetMood] = [.dancing, .raving, .petted, .loving, .waking]
+        window.contentView = NSHostingView(rootView: VStack(spacing: 30) {
+            HStack(spacing: 20) { ForEach(Array(moods.enumerated()), id: \.offset) { PetFace(mood: $1, size: 70) } }
+            HStack(spacing: 20) { ForEach(Array(moods.enumerated()), id: \.offset) { PetView(mood: $1).frame(width: 112) } }
+        }.frame(width: size.width, height: size.height).background(.black))
+        host = window.contentView!
+        shot("pet-moods")
+        window.contentView = island
+        host = island
+
         // Open.
         model.setHovering(true)
         AgentHistoryStore.shared.fillForSnapshots()
@@ -553,6 +568,10 @@ enum TabsCapture {
         shot("home-quiet")
         model.fillMusicForSnapshots(np, cover: cover, liked: true)
         shot("home-music")
+        MusicDiary.shared.fillForSnapshots()
+        model.toggleWeek()
+        shot("home-week")
+        model.toggleWeek()
         var shuffled = np
         shuffled.isShuffling = true
         model.fillMusicForSnapshots(shuffled, cover: cover, liked: true)
@@ -571,6 +590,14 @@ enum TabsCapture {
                                    colors: model.colorHistory)
             model.selectTab(.shelf)
             shot("shelf-files")
+            if let i = args.firstIndex(of: "--sounds"), i + 1 < args.count {
+                let sounds = args[i + 1].split(separator: ":").map { URL(fileURLWithPath: String($0)) }
+                model.fillForSnapshots(shelf: sounds + [picture], colors: model.colorHistory)
+                pump(2)
+                shot("shelf-sounds")
+                model.fillForSnapshots(shelf: sounds + sounds.map { $0.appendingPathComponent("x") }, colors: model.colorHistory)
+                shot("shelf-sounds-many")
+            }
             let players = HStack(alignment: .top, spacing: 20) {
                 FloatingPlayerView(model: model, size: .mini).frame(width: 340, height: 68)
                 FloatingPlayerView(model: model, size: .cover).frame(width: 320, height: 320)
@@ -763,8 +790,8 @@ enum StatesBenchmark {
     }
 }
 
-/// Debug aid: `NotchIsland --bench-glow [--still]` shows the collapsed island with a playing track for 40 s,
-/// so the cost of the drifting colour can be read from `top` (this process and WindowServer).
+/// Debug aid: `NotchIsland --bench-glow [--still] [--view none|equalizer|eyes-<mood>|icosa-<mood>] [--dark] [--for 40]`
+/// shows one moving part of the island, so its cost can be read from `top` (this process and WindowServer).
 @MainActor
 enum GlowBenchmark {
     static func runIfRequested() {
@@ -777,10 +804,32 @@ enum GlowBenchmark {
         model.fillMusicForSnapshots(NowPlaying(source: .spotify, title: "A", artist: "B", album: "C", duration: 600, position: 1, isPlaying: true,
                                                fetchedAt: Date()), cover: nil)
         let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 320, height: 60), styleMask: .borderless, backing: .buffered, defer: false)
+        let value = { (flag: String) in args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
         let glow = CoverGlowView(palette: .silver, moving: !args.contains("--still"), opacity: 0.6, notch: model.notchSize)
-        window.contentView = NSHostingView(rootView: glow.frame(width: 289, height: 32).background(.black))
+        let moods: [String: PetMood] = ["idle": .idle, "working": .working, "dancing": .dancing, "sleeping": .sleeping]
+        let view: AnyView = switch value("--view") ?? "glow" {
+        case "none": AnyView(Color.black)
+        case "equalizer": AnyView(EqualizerView(isPlaying: true, tint: .white).frame(width: 20, height: 16))
+        case let name where name.hasPrefix("eyes-"):
+            AnyView(EyesView(mood: moods[String(name.dropFirst(5))] ?? .idle).frame(width: 40, height: 22))
+        case let name where name.hasPrefix("icosa-"):
+            AnyView(IcosaPetView(input: IcosaInput(mood: moods[String(name.dropFirst(6))] ?? .idle)).frame(width: 40, height: 26))
+        default: AnyView(glow)
+        }
+        window.contentView = NSHostingView(rootView: view.frame(width: 289, height: 32).background(.black))
+        window.level = .statusBar   // a covered window, or one on another desktop, may stop drawing
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         window.orderFrontRegardless()
-        RunLoop.main.run(until: Date().addingTimeInterval(40))
+        if args.contains("--dark") {
+            // As if the display went off: this centre is the process's own.
+            ScreenRest.onChange { _ in }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+            }
+        }
+        // Real event handling: without it the system never says that the window is visible.
+        let end = Date().addingTimeInterval(value("--for").flatMap(Double.init) ?? 40)
+        while let event = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
         exit(0)
     }
 }

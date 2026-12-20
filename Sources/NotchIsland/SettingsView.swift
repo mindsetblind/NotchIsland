@@ -170,6 +170,8 @@ private struct GeneralSettings: View {
                     Toggle("Беречь батарею", isOn: $settings.coverGlowSavesBattery)
                         .help("Без зарядки цвет не движется")
                 }
+                Toggle("Музыка двумя пальцами", isOn: $settings.islandGestures)
+                    .help("Влево и вправо меняют трек, вверх и вниз — громкость плеера")
                 Toggle("Уступать место длинному меню", isOn: $settings.freeMenuBar)
                     .onChange(of: settings.freeMenuBar) { _, _ in MenuBarWatcher.shared.check() }
                 if settings.freeMenuBar, !hasAccess {
@@ -180,7 +182,7 @@ private struct GeneralSettings: View {
                     }
                 }
             } header: {
-                SettingsHeader("Свёрнутый остров", info: "«Беречь батарею»: без зарядки цвет не движется. На паузе, на заблокированном экране и в режиме энергосбережения он неподвижен всегда.\n\nКогда меню приложения доходит до острова, он сужается слева, а если места нет совсем, уходит вправо от выреза. С «Универсальным доступом» остров видит, где кончается меню любого приложения (только положение пунктов), без него — знает самые частые.")
+                SettingsHeader("Свёрнутый остров", info: "«Музыка двумя пальцами»: проведи по трекпаду, когда курсор на острове. Влево — следующий трек, вправо — предыдущий, вверх и вниз — громкость плеера.\n\n«Беречь батарею»: без зарядки цвет не движется. На паузе, на заблокированном экране и в режиме энергосбережения он неподвижен всегда.\n\nКогда меню приложения доходит до острова, он сужается слева, а если места нет совсем, уходит вправо от выреза. С «Универсальным доступом» остров видит, где кончается меню любого приложения (только положение пунктов), без него — знает самые частые.")
             }
             SettingsSection {
                 ForEach(Array(settings.liveActivityOrder.enumerated()), id: \.element) { index, kind in
@@ -361,6 +363,14 @@ private struct MusicSettings: View {
             SettingsSection {
                 Toggle("Текст песни", isOn: $settings.showLyrics)
                 Toggle("Играет что-то одно", isOn: $settings.onePlayerAtATime)
+                Toggle("Помнить, что играло", isOn: $settings.musicDiary)
+                if settings.musicDiary {
+                    HStack {
+                        Text("Музыка за неделю").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Очистить") { MusicDiary.shared.clear() }
+                    }
+                }
                 HStack(spacing: 10) {
                     Text("Картинка, если нет обложки")
                     Spacer()
@@ -379,7 +389,7 @@ private struct MusicSettings: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
             } header: {
-                SettingsHeader("Плеер", info: "Слова берутся с lrclib.net: туда уходят название, исполнитель, альбом и длительность трека. Есть не для всех песен.\n\n«Играет что-то одно»: Spotify ставит видео на паузу и наоборот.")
+                SettingsHeader("Плеер", info: "Слова берутся с lrclib.net: туда уходят название, исполнитель, альбом и длительность трека. Есть не для всех песен.\n\n«Играет что-то одно»: Spotify ставит видео на паузу и наоборот.\n\n«Помнить, что играло»: треки, артисты и часы за неделю, кнопка с графиком на вкладке «Главная». Хранится только на этом Mac, не дольше пяти недель. Видео из браузера не считаются.")
             }
         }
         .onAppear { clientID = model.spotify.clientID ?? "" }

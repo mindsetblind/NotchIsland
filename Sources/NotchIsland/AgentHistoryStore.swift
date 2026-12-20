@@ -17,7 +17,7 @@ final class AgentHistoryStore: ObservableObject {
     var onAlmostOut: ((CodingAgent, AgentLimit) -> Void)?
 
     private var loading = false
-    private var again = false
+    private var again: (pending: Bool, ask: Bool) = (false, false)
     private var timer: Timer?
     private var warned: [CodingAgent: Date] = [:]
     /// Asking didn't help (no Claude Code, not logged in, offline): leave it alone for a while.
@@ -27,7 +27,10 @@ final class AgentHistoryStore: ObservableObject {
     func start() {
         refresh()
         let t = Timer.scheduledTimer(withTimeInterval: 10 * 60, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+            MainActor.assumeIsolated {
+                // In the dark there's nobody to warn.
+                if !ScreenRest.isResting { self?.refresh(ask: .afterWork) }
+            }
         }
         t.tolerance = 60
         timer = t
@@ -50,17 +53,30 @@ final class AgentHistoryStore: ObservableObject {
         refresh()
     }
 
-    func refresh() {
-        guard !loading else { again = true; return }
+    /// Asking starts Claude Code and Codex for a second or two each, so by itself the island does it only
+    /// after they have worked: an idle agent spends no limit.
+    enum Ask { case always, afterWork, never }
+
+    func refresh(ask: Ask = .always) {
+        guard !loading else { again = (true, again.ask || ask == .always); return }
         loading = true
         Task {
             var found = await Task.detached(priority: .utility) { Self.read() }.value
             if let live = codexLive, Date().timeIntervalSince(live.fetchedAt) < 3600 { found.limits[.codex] = live.limit }
             loading = false
             // Fresh limits arrived meanwhile.
-            defer { if again { again = false; refresh() } }
-            updateClaudeUsage(fetchedAt: found.claudeFetchedAt)
-            updateCodexUsage()
+            defer {
+                if again.pending {
+                    let ask = again.ask
+                    again = (false, false)
+                    refresh(ask: ask ? .always : .never)
+                }
+            }
+            let worked = { (agent: CodingAgent) in
+                found.sessions[agent]?.contains { $0.status == .working || Date().timeIntervalSince($0.updatedAt) < 15 * 60 } ?? false
+            }
+            if ask == .always || ask == .afterWork && worked(.claude) { updateClaudeUsage(fetchedAt: found.claudeFetchedAt) }
+            if ask == .always || ask == .afterWork && worked(.codex) { updateCodexUsage() }
             if found.sessions != sessions { withAnimation(IslandModel.spring) { sessions = found.sessions } }
             if found.limits != limits { withAnimation(IslandModel.spring) { limits = found.limits } }
             for (agent, limit) in found.limits where limit.isAlmostOut {
@@ -91,7 +107,7 @@ final class AgentHistoryStore: ObservableObject {
             }
             debugLog("codex usage: \(limit.usedPercent)%")
             codexLive = (limit, Date())
-            refresh()
+            refresh(ask: .never)
         }
     }
 
@@ -150,7 +166,7 @@ final class AgentHistoryStore: ObservableObject {
                 return usageFailed.failed("claude", now: Date())
             }
             debugLog("claude usage: \(fresh.limit.usedPercent)%")
-            refresh()
+            refresh(ask: .never)
         }
     }
 

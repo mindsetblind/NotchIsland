@@ -83,6 +83,9 @@ private struct Look {
         case .waking: return Look(color: 0x8FD3FF, spin: 0.2, glow: 0.6, fx: [.wake])
         case .listening: return Look(color: 0xE6F0FF, spin: 0.15, glow: 0.7, ex: 0.02, fx: [.listen])
         case .thinking: return Look(color: 0xA88BFF, spin: 0.04, glow: 0.55, fx: [.think])
+        case .petted: return Look(color: 0xFF8FB1, spin: 0.5, glow: 0.9, ex: 0.02, fx: [.bounce])
+        case .loving: return Look(color: 0xFF5F8F, spin: 0.7, glow: 1, ex: 0.03, fx: [.bounce])
+        case .raving: return Look(color: nil, spin: 1.8, glow: 1, ex: 0.04, fx: [.beat])
         case .presenting: return Look(color: 0x7DFFC4, spin: 0.12, glow: 0.9, fx: [.present])
         }
     }
@@ -735,6 +738,7 @@ final class IcosaNSView: SCNView {
         preferredFramesPerSecond = fps
         rendersContinuously = true
         isPlaying = false
+        NotificationCenter.default.addObserver(self, selector: #selector(updatePlaying), name: ScreenRest.changed, object: nil)
         wantsLayer = true
         layer?.isOpaque = false
     }
@@ -746,7 +750,18 @@ final class IcosaNSView: SCNView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        isPlaying = window != nil
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(self, selector: #selector(updatePlaying), name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        }
+        updatePlaying()
+    }
+
+    /// Draws only while somebody can see it: continuous rendering doesn't stop by itself.
+    @objc private func updatePlaying() {
+        let visible = window?.occlusionState.contains(.visible) == true && !ScreenRest.isResting
+        rendersContinuously = visible
+        isPlaying = visible
     }
 
     override func layout() {
@@ -811,7 +826,8 @@ struct IcosaPetView: NSViewRepresentable {
         if view.pet.input != i { view.pet.input = i }
         // Calm moods move slowly: fewer frames, less work.
         let fast: Set<PetMood> = [.attention, .happy, .dancing, .munching, .scared, .failed, .waking, .listening, .presenting]
-        let target = i.reduceMotion ? 15 : i.mood == .sleeping ? 12 : fast.contains(i.mood) ? fps : min(fps, 20)
+        let target = i.reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? min(fps, 15)
+            : i.mood == .sleeping ? 12 : fast.contains(i.mood) ? fps : min(fps, 20)
         if view.preferredFramesPerSecond != target { view.preferredFramesPerSecond = target }
     }
 }
