@@ -10,6 +10,8 @@ struct HomeTab: View {
     @ObservedObject private var history = AgentHistoryStore.shared
     /// Quiet Home: whose sessions are open instead of the limits.
     @State private var opened: CodingAgent?
+    /// Agents connected in Settings; read when Home appears, not on every redraw.
+    @State private var connected = Set(CodingAgent.allCases.filter(AgentHooks.isInstalled))
 
     var body: some View {
         HStack(spacing: 10) {
@@ -26,7 +28,7 @@ struct HomeTab: View {
                     withAnimation(IslandModel.spring) { self.opened = nil }
                 }
             } else {
-                ForEach(CodingAgent.allCases) { agent in
+                ForEach(shownAgents) { agent in
                     LimitTile(agent: agent, limit: history.limits[agent], latest: history.sessions[agent]?.first) {
                         withAnimation(IslandModel.spring) { opened = agent }
                     }
@@ -35,6 +37,16 @@ struct HomeTab: View {
             PetTile(model: model, claude: claude)
                 .frame(width: 222)
         }
+        .onAppear { connected = Set(CodingAgent.allCases.filter(AgentHooks.isInstalled)) }
+    }
+
+    /// Only the AIs the person uses: connected ones; with none connected, those that left any trace.
+    private var shownAgents: [CodingAgent] {
+        let all = CodingAgent.allCases
+        let used = all.filter(connected.contains)
+        if !used.isEmpty { return used }
+        let seen = all.filter { history.limits[$0] != nil || history.sessions[$0]?.isEmpty == false }
+        return seen.isEmpty ? all : seen
     }
 }
 
