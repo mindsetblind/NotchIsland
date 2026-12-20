@@ -35,7 +35,8 @@ public struct AgentLimit: Equatable, Sendable {
 
     /// "сброс через 2 ч", "сброс в четверг".
     public func resetText(now: Date, calendar: Calendar = .current) -> String? {
-        guard let resetsAt, resetsAt > now else { return nil }
+        // No limit lasts longer than a month: a date further away is a mistake.
+        guard let resetsAt, resetsAt > now, resetsAt.timeIntervalSince(now) < 32 * 86400 else { return nil }
         let minutes = Int((resetsAt.timeIntervalSince(now) / 60).rounded(.up))
         if minutes < 60 { return "сброс через \(minutes) мин" }
         if minutes < 24 * 60 { return "сброс через \(Int((Double(minutes) / 60).rounded())) ч" }

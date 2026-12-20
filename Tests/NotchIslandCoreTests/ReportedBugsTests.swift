@@ -52,4 +52,13 @@ import Testing
         #expect(limit("-1e25") == nil)
         #expect(limit("55") == 55)
     }
+
+    @Test func anAbsurdResetDateHidesOnlyTheHint() throws {
+        let json = #"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":99,"resetsAt":1e25}}}}"#
+        let limit = try #require(AgentHistoryParser.codexLimit(answer: Data(json.utf8), id: 2))
+        #expect(limit.usedPercent == 99)
+        #expect(limit.resetText(now: now) == nil)
+        #expect(AgentLimit(usedPercent: 1, resetsAt: now.addingTimeInterval(-5)).resetText(now: now) == nil)
+        #expect(AgentLimit(usedPercent: 1, resetsAt: now.addingTimeInterval(90 * 60)).resetText(now: now) == "сброс через 2 ч")
+    }
 }
