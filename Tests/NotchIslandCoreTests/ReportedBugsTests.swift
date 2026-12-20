@@ -77,10 +77,10 @@ import Testing
 
     @Test func anAbsurdTrackLengthIsUnknown() {
         var log = ListeningLog()
-        log.add(title: "a", artist: "x", length: 1e-20, seconds: 60, at: now.addingTimeInterval(-60), sameAsLast: false)
+        log.add(title: "a", artist: "x", length: 1e-20, seconds: 60, at: now.addingTimeInterval(-60), sameAsLast: false, calendar: utc)
         #expect(log.week(now: now, calendar: utc).tracks.first?.times == 1)
         var long = ListeningLog()
-        long.add(title: "a", artist: "x", length: 1, seconds: 1e30, at: now.addingTimeInterval(-60), sameAsLast: false)
+        long.add(title: "a", artist: "x", length: 1, seconds: 1e30, at: now.addingTimeInterval(-60), sameAsLast: false, calendar: utc)
         _ = long.week(now: now, calendar: utc)
     }
 
@@ -155,6 +155,25 @@ import Testing
             }
         }
         #expect(missed == 0)
+    }
+
+    @Test func listeningThroughMidnightIsSplit() {
+        let before = ISO8601DateFormatter().date(from: "2026-12-17T23:59:50Z")!
+        var log = ListeningLog()
+        log.add(title: "a", artist: "x", length: 200, seconds: 60, at: before, sameAsLast: false, calendar: utc)
+        log.add(title: "a", artist: "x", length: 200, seconds: 140, at: before.addingTimeInterval(60), sameAsLast: true, calendar: utc)
+        let week = log.week(now: now, calendar: utc)
+        #expect(week.days.suffix(2).map(\.seconds) == [10, 190])
+        // Still one play of the track, also when both halves are long enough to count.
+        #expect(week.tracks.first?.times == 1)
+        var even = ListeningLog()
+        even.add(title: "a", artist: "x", length: 200, seconds: 200, at: before.addingTimeInterval(-90), sameAsLast: false, calendar: utc)
+        #expect(even.week(now: now, calendar: utc).tracks.first?.times == 1)
+        // A track on repeat from the evening into the next day.
+        var log2 = ListeningLog()
+        log2.add(title: "a", artist: "x", length: 200, seconds: 10, at: before, sameAsLast: false, calendar: utc)
+        log2.add(title: "a", artist: "x", length: 200, seconds: 50, at: before.addingTimeInterval(10), sameAsLast: true, calendar: utc)
+        #expect(log2.week(now: now, calendar: utc).days.suffix(2).map(\.seconds) == [10, 50])
     }
 
     @MainActor @Test func clearingTheHistoryRemovesItsUnreadableCopiesToo() throws {
