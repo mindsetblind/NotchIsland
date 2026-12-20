@@ -91,6 +91,11 @@ final class LyricsService: ObservableObject {
         }
     }
 
+    nonisolated static func words(for np: NowPlaying) async -> SyncedLyrics? {
+        if case .found(let lyrics) = await find(np) { return lyrics }
+        return nil
+    }
+
     private enum Answer { case found(SyncedLyrics), missing, offline }
 
     /// First this very release, then the same recording on any other album.

@@ -400,6 +400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 MainActor.assumeIsolated {
     Snapshots.runIfRequested()
+    LockScreenPrototype.runIfRequested()
     AnimationCapture.runIfRequested()
     PetCapture.runIfRequested()
     IcosaPetScene.captureSheetIfRequested()
