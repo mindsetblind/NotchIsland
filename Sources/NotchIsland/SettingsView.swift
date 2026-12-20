@@ -363,6 +363,14 @@ private struct MusicSettings: View {
             SettingsSection {
                 Toggle("Текст песни", isOn: $settings.showLyrics)
                 Toggle("Играет что-то одно", isOn: $settings.onePlayerAtATime)
+                Toggle("Помнить, что играло", isOn: $settings.musicDiary)
+                if settings.musicDiary {
+                    HStack {
+                        Text("Музыка за неделю").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Очистить") { MusicDiary.shared.clear() }
+                    }
+                }
                 HStack(spacing: 10) {
                     Text("Картинка, если нет обложки")
                     Spacer()
@@ -381,7 +389,7 @@ private struct MusicSettings: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
             } header: {
-                SettingsHeader("Плеер", info: "Слова берутся с lrclib.net: туда уходят название, исполнитель, альбом и длительность трека. Есть не для всех песен.\n\n«Играет что-то одно»: Spotify ставит видео на паузу и наоборот.")
+                SettingsHeader("Плеер", info: "Слова берутся с lrclib.net: туда уходят название, исполнитель, альбом и длительность трека. Есть не для всех песен.\n\n«Играет что-то одно»: Spotify ставит видео на паузу и наоборот.\n\n«Помнить, что играло»: треки, артисты и часы за неделю, кнопка с графиком на вкладке «Главная». Хранится только на этом Mac, не дольше пяти недель. Видео из браузера не считаются.")
             }
         }
         .onAppear { clientID = model.spotify.clientID ?? "" }

@@ -487,7 +487,7 @@ enum TabsCapture {
             ClipItem(text: "#3A7BD5", kind: .text, copiedAt: now.addingTimeInterval(-7200)),
         ])
 
-        let size = CGSize(width: 900, height: 340)
+        let size = CGSize(width: 900, height: 560)
         let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: size.width, height: size.height),
                               styleMask: .borderless, backing: .buffered, defer: false)
         var host: NSView = NSHostingView(rootView: IslandView(model: model).frame(width: size.width, height: size.height, alignment: .top)
@@ -568,6 +568,10 @@ enum TabsCapture {
         shot("home-quiet")
         model.fillMusicForSnapshots(np, cover: cover, liked: true)
         shot("home-music")
+        MusicDiary.shared.fillForSnapshots()
+        model.toggleWeek()
+        shot("home-week")
+        model.toggleWeek()
         var shuffled = np
         shuffled.isShuffling = true
         model.fillMusicForSnapshots(shuffled, cover: cover, liked: true)

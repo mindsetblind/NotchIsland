@@ -109,7 +109,10 @@ final class IslandModel: ObservableObject {
     @Published private(set) var battery = Battery.read()
 
     // Spotify playlist panel
-    @Published private(set) var showPlaylist = false
+    /// What opens under the Home card.
+    enum HomePanel { case playlist, week }
+    @Published private(set) var homePanel: HomePanel?
+    var showPlaylist: Bool { homePanel == .playlist }
     @Published private(set) var playlist: PlaybackContext?
     @Published private(set) var playlistLoading = false
     @Published private(set) var playlistError: String?
@@ -314,7 +317,7 @@ final class IslandModel: ObservableObject {
         case .permission: return CGSize(width: max(480, notchSize.width + 290), height: notchSize.height + 118)
         case .expanded: return CGSize(width: Self.expandedWidth,
                                      height: notchSize.height + 2 * Self.contentTop + Self.cardHeight + Self.tabBarHeight + Self.contentBottom
-                                        + (selectedTab == .music && showPlaylist ? Self.playlistHeight + Self.contentBottom : 0))
+                                        + (selectedTab == .music && homePanel != nil ? Self.playlistHeight + Self.contentBottom : 0))
         }
     }
 
@@ -755,13 +758,13 @@ final class IslandModel: ObservableObject {
         if value {
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
             AgentHistoryStore.shared.refresh()
-            if let tab = liveTab() { selectedTab = tab; if tab != .music { showPlaylist = false } }
+            if let tab = liveTab() { selectedTab = tab; if tab != .music { homePanel = nil } }
             if !visibleTabs.contains(selectedTab) { selectedTab = .music }
         }
         withAnimation(value ? Self.open : Self.close) {
             hovering = value
             hoverHint = false
-            if !value { showPlaylist = false; pinnedOpen = false }
+            if !value { homePanel = nil; pinnedOpen = false }
         }
     }
 
@@ -785,7 +788,7 @@ final class IslandModel: ObservableObject {
         }
         withAnimation(Self.spring) {
             selectedTab = tab
-            if tab != .music { showPlaylist = false }
+            if tab != .music { homePanel = nil }
         }
         UserDefaults.standard.set(tab.rawValue, forKey: "selectedTab")
     }
@@ -817,6 +820,7 @@ final class IslandModel: ObservableObject {
     /// After sleep: state polled from the outside world may be stale.
     func systemDidWake() {
         react(.waking, for: 2.6)
+        MusicDiary.shared.macWoke()
         refreshMedia()
         refreshBattery()
         checkPetMood()
@@ -992,10 +996,11 @@ final class IslandModel: ObservableObject {
                 np = p
             }
         }
+        MusicDiary.shared.heard(np)
         if np != nowPlaying {
             withAnimation(Self.spring) {
                 nowPlaying = np
-                if np?.source == .youtube { showPlaylist = false }
+                if np?.source == .youtube, showPlaylist { homePanel = nil }
             }
         }
         guard let np else {
@@ -1130,8 +1135,13 @@ final class IslandModel: ObservableObject {
 
     func togglePlaylist() {
         if !showPlaylist { Usage.track(.playlistOpened) }
-        withAnimation(Self.open) { showPlaylist.toggle() }
+        withAnimation(Self.open) { homePanel = showPlaylist ? nil : .playlist }
         if showPlaylist { loadPlaylist(onlyIfStale: true) }
+    }
+
+    func toggleWeek() {
+        if homePanel != .week { Usage.track(.musicWeekOpened) }
+        withAnimation(Self.open) { homePanel = homePanel == .week ? nil : .week }
     }
 
     func loadPlaylist(onlyIfStale: Bool = false) {

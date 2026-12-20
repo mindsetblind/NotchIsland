@@ -334,6 +334,12 @@ struct ExpandedView: View {
                 HStack(spacing: 2) {
                     Spacer()
                     if model.selectedTab == .clipboard, model.settings.clipboardEnabled { ClipboardHeaderButtons(model: model) }
+                    if model.selectedTab == .music, model.settings.musicDiary {
+                        IconButton(systemName: "chart.bar.fill", size: 12) { model.toggleWeek() }
+                            .foregroundStyle(model.homePanel == .week ? Color(model.coverPalette.accent) : .white.opacity(0.6))
+                            .help("Музыка за неделю")
+                            .accessibilityLabel("Музыка за неделю")
+                    }
                     IconButton(systemName: "gearshape", size: 12) { model.openSettings() }
                         .foregroundStyle(.white.opacity(0.6))
                         .help("Настройки")
@@ -369,8 +375,13 @@ struct ExpandedView: View {
                 .padding(.horizontal, IslandModel.cardInset)
                 .padding(.bottom, IslandModel.contentBottom)
 
-            if model.selectedTab == .music && model.showPlaylist {
-                PlaylistPanel(model: model)
+            if model.selectedTab == .music, let panel = model.homePanel {
+                Group {
+                    switch panel {
+                    case .playlist: PlaylistPanel(model: model)
+                    case .week: MusicWeekPanel(accent: Color(model.coverPalette.accent))
+                    }
+                }
                     .frame(height: IslandModel.playlistHeight)
                     .padding(.horizontal, IslandModel.cardInset)
                     .padding(.bottom, IslandModel.contentBottom)
