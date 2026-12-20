@@ -41,14 +41,14 @@ enum ShelfTool: String, CaseIterable {
             let base = url.deletingPathExtension()
             switch self {
             case .zip:
-                let out = FreeName.url(url.deletingLastPathComponent().appendingPathComponent(base.lastPathComponent), "zip")
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-                p.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", url.path, out.path]
-                try p.run()
-                p.waitUntilExit()
-                guard p.terminationStatus == 0 else { throw Failure.failed }
-                return out
+                return try await ShelfConverter.deliver(beside: url, as: base, "zip") { out in
+                    let p = Process()
+                    p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                    p.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", url.path, out.path]
+                    try p.run()
+                    p.waitUntilExit()
+                    guard p.terminationStatus == 0 else { throw Failure.failed }
+                }
             case .removeBackground:
                 guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { throw Failure.unreadable }
                 let handler = VNImageRequestHandler(ciImage: image)
@@ -56,9 +56,10 @@ enum ShelfTool: String, CaseIterable {
                 try handler.perform([request])
                 guard let result = request.results?.first, !result.allInstances.isEmpty else { throw Failure.nothingFound }
                 let cut = CIImage(cvPixelBuffer: try result.generateMaskedImage(ofInstances: result.allInstances, from: handler, croppedToInstancesExtent: false))
-                let out = FreeName.url(base.deletingLastPathComponent().appendingPathComponent(base.lastPathComponent + " без фона"), "png")
-                try CIContext().writePNGRepresentation(of: cut, to: out, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
-                return out
+                let name = base.deletingLastPathComponent().appendingPathComponent(base.lastPathComponent + " без фона")
+                return try await ShelfConverter.deliver(beside: url, as: name, "png") { out in
+                    try CIContext().writePNGRepresentation(of: cut, to: out, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+                }
             }
         }.value
     }

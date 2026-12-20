@@ -109,12 +109,14 @@ public enum YandexHome {
     public static func parseUserInfo(_ data: Data) throws -> HomeSnapshot {
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw YandexHomeError.badResponse }
         if json["status"] as? String == "error" { throw YandexHomeError.api(json["message"] as? String ?? "ошибка API") }
+        var seenRooms: Set<String> = [], seenLamps: Set<String> = []
         let rooms = (json["rooms"] as? [[String: Any]] ?? []).compactMap { r -> HomeRoom? in
             guard let id = r["id"] as? String else { return nil }
-            return HomeRoom(id: id, name: r["name"] as? String ?? "Комната")
+            return seenRooms.insert(id).inserted ? HomeRoom(id: id, name: r["name"] as? String ?? "Комната") : nil
         }
         let lamps = (json["devices"] as? [[String: Any]] ?? []).compactMap { d -> HomeLamp? in
-            guard let id = d["id"] as? String, (d["type"] as? String ?? "").hasPrefix("devices.types.light") else { return nil }
+            guard let id = d["id"] as? String, (d["type"] as? String ?? "").hasPrefix("devices.types.light"),
+                  seenLamps.insert(id).inserted else { return nil }
             var lamp = HomeLamp(id: id, name: d["name"] as? String ?? "Лампа", roomID: d["room"] as? String)
             for cap in d["capabilities"] as? [[String: Any]] ?? [] {
                 let params = cap["parameters"] as? [String: Any] ?? [:]
@@ -350,8 +352,8 @@ extension HomePlan {
         }
         rooms += layout.extras.map { Room(id: $0.id, name: $0.name, x: $0.rect.x, y: $0.rect.y, width: $0.rect.width, depth: $0.rect.depth) }
 
-        let autoRooms = Dictionary(uniqueKeysWithValues: auto.rooms.map { ($0.id, $0) })
-        let placed = Dictionary(uniqueKeysWithValues: rooms.map { ($0.id, $0) })
+        let autoRooms = Dictionary(auto.rooms.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let placed = Dictionary(rooms.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let known = Set(snapshot.rooms.map(\.id))
         let lamps: [Lamp] = auto.lamps.map { spot in
             if let p = layout.lamps[spot.id] { return Lamp(id: spot.id, x: p.x, y: p.y) }

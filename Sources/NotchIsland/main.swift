@@ -240,7 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // NSEvent isn't Sendable; the monitor already runs on the main thread.
             nonisolated(unsafe) let incoming = event
             nonisolated(unsafe) var outgoing: NSEvent? = incoming
-            MainActor.assumeIsolated { outgoing = self?.handleSwipe(incoming) ?? incoming }
+            MainActor.assumeIsolated { if let self { outgoing = self.handleSwipe(incoming) } }
             return outgoing
         }
         model.onDragOutEnded = { [weak self] in self?.trackMouse() }
