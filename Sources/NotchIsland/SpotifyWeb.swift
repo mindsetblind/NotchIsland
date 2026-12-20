@@ -486,20 +486,30 @@ enum Keychain {
 
 // MARK: - Diagnostics log (~/Library/Logs/NotchIsland.log)
 
+/// Written off the caller's thread: the main thread logs on every agent event.
 func debugLog(_ message: String) {
-    let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/NotchIsland.log")
-    // Keep the log small: past 256 KB it becomes NotchIsland.old.log (replacing the previous one).
-    if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > 256 * 1024 {
+    let now = Date()
+    DebugLog.queue.async { DebugLog.write("\(DebugLog.stamp.string(from: now)) \(message)\n") }
+}
+
+private enum DebugLog {
+    static let queue = DispatchQueue(label: "notchisland.log", qos: .utility)
+    // Used only on `queue`.
+    nonisolated(unsafe) static let stamp = ISO8601DateFormatter()
+
+    static func write(_ line: String) {
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/NotchIsland.log")
+        guard let h = try? FileHandle(forWritingTo: url) else {
+            try? Data(line.utf8).write(to: url)
+            return
+        }
+        defer { try? h.close() }
+        let size = (try? h.seekToEnd()) ?? 0
+        try? h.write(contentsOf: Data(line.utf8))
+        // Keep the log small: past 256 KB it becomes NotchIsland.old.log (replacing the previous one).
+        guard size > 256 * 1024 else { return }
         let old = url.deletingLastPathComponent().appendingPathComponent("NotchIsland.old.log")
         try? FileManager.default.removeItem(at: old)
         try? FileManager.default.moveItem(at: url, to: old)
-    }
-    let line = "\(ISO8601DateFormatter().string(from: Date())) \(message)\n"
-    if let h = try? FileHandle(forWritingTo: url) {
-        h.seekToEndOfFile()
-        h.write(Data(line.utf8))
-        try? h.close()
-    } else {
-        try? Data(line.utf8).write(to: url)
     }
 }

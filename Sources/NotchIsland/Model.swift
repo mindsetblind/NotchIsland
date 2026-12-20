@@ -391,11 +391,15 @@ final class IslandModel: ObservableObject {
     }
 
     private func watchPowerAndLock() {
-        let dnc = DistributedNotificationCenter.default()
-        for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
-            dnc.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.screenLocked = locked }
-            }
+        ScreenRest.onChange { [weak self] resting in
+            guard let self else { return }
+            self.screenLocked = resting
+            self.timers.forEach { $0.invalidate() }
+            self.timers = []
+            guard !resting else { return }
+            self.startTimers()
+            self.refreshMedia()
+            self.checkPetMood()
         }
         NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled }
@@ -598,11 +602,20 @@ final class IslandModel: ObservableObject {
                                                       detail: "\(limit.usedPercent)%", tab: .agents, agent: agent)), duration: 5)
         }
         AgentHistoryStore.shared.start()
+        startTimers()
+    }
+
+    /// Stopped while the display is off or the Mac is locked (see watchPowerAndLock).
+    private func startTimers() {
         let mood = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkPetMood() }
         }
         mood.tolerance = 1
-        timers.append(mood)
+        let poll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pollMediaIfDue() }
+        }
+        poll.tolerance = 0.3
+        timers = [mood, poll]
     }
 
     // MARK: - Local events (Claude Code hooks + Developer Mode)
@@ -653,11 +666,6 @@ final class IslandModel: ObservableObject {
         // Videos in a browser (YouTube): the bridge pushes every change, no polling needed.
         media.browser.onChange = { [weak self] in self?.mediaDidNotify() }
         media.browser.start()
-        let poll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.pollMediaIfDue() }
-        }
-        poll.tolerance = 0.3
-        timers.append(poll)
     }
 
     /// Coalesces bursts (Spotify sends several notifications per track change).

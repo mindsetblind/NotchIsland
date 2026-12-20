@@ -73,7 +73,10 @@ final class SpeakerLink: ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .idle {
-        didSet { if phase != oldValue { announce() } }
+        didSet {
+            seen = nil
+            if phase != oldValue { announce() }
+        }
     }
     /// Shows progress and the result at the notch (set by the island model).
     var onNotice: ((Notice) -> Void)?
@@ -88,7 +91,7 @@ final class SpeakerLink: ObservableObject {
 
     var savedAddress: String? {
         get { UserDefaults.standard.string(forKey: Self.addressKey) }
-        set { UserDefaults.standard.set(newValue, forKey: Self.addressKey); objectWillChange.send() }
+        set { UserDefaults.standard.set(newValue, forKey: Self.addressKey); seen = nil; objectWillChange.send() }
     }
     var savedScenarioID: String? {
         get { UserDefaults.standard.string(forKey: Self.scenarioKey) }
@@ -109,18 +112,31 @@ final class SpeakerLink: ObservableObject {
         return devices.first { SpeakerMatch.isYandexSpeaker($0.name ?? "") }
     }
 
-    var isAvailable: Bool { device != nil }
+    /// Views ask on every redraw, and listing Bluetooth devices isn't free: the answer holds for 2 seconds.
+    private var seen: (at: Date, available: Bool, active: Bool)?
+    private var state: (available: Bool, active: Bool) {
+        if let seen, Date().timeIntervalSince(seen.at) < 2 { return (seen.available, seen.active) }
+        let d = device
+        let now = (available: d != nil, active: d.map(Self.isPlaying) ?? false)
+        seen = (Date(), now.available, now.active)
+        return now
+    }
+
+    var isAvailable: Bool { state.available }
 
     var isBusy: Bool { if case .working = phase { return true } else { return false } }
 
     /// The speaker is connected and playing the Mac's sound.
-    var isActive: Bool {
-        guard let d = device, d.isConnected(), let out = AudioOutput.current else { return false }
-        return SpeakerMatch.audioName(out.name, matches: d.name ?? "")
+    var isActive: Bool { state.active }
+
+    private static func isPlaying(_ device: IOBluetoothDevice) -> Bool {
+        guard device.isConnected(), let out = AudioOutput.current else { return false }
+        return SpeakerMatch.audioName(out.name, matches: device.name ?? "")
     }
 
     func toggle() {
         guard !isBusy else { return }
+        seen = nil
         if isActive { disconnect() } else { connect() }
     }
 

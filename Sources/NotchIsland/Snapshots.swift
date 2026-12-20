@@ -763,8 +763,8 @@ enum StatesBenchmark {
     }
 }
 
-/// Debug aid: `NotchIsland --bench-glow [--still]` shows the collapsed island with a playing track for 40 s,
-/// so the cost of the drifting colour can be read from `top` (this process and WindowServer).
+/// Debug aid: `NotchIsland --bench-glow [--still] [--view none|equalizer|eyes-<mood>|icosa-<mood>] [--dark] [--for 40]`
+/// shows one moving part of the island, so its cost can be read from `top` (this process and WindowServer).
 @MainActor
 enum GlowBenchmark {
     static func runIfRequested() {
@@ -777,10 +777,32 @@ enum GlowBenchmark {
         model.fillMusicForSnapshots(NowPlaying(source: .spotify, title: "A", artist: "B", album: "C", duration: 600, position: 1, isPlaying: true,
                                                fetchedAt: Date()), cover: nil)
         let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 320, height: 60), styleMask: .borderless, backing: .buffered, defer: false)
+        let value = { (flag: String) in args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
         let glow = CoverGlowView(palette: .silver, moving: !args.contains("--still"), opacity: 0.6, notch: model.notchSize)
-        window.contentView = NSHostingView(rootView: glow.frame(width: 289, height: 32).background(.black))
+        let moods: [String: PetMood] = ["idle": .idle, "working": .working, "dancing": .dancing, "sleeping": .sleeping]
+        let view: AnyView = switch value("--view") ?? "glow" {
+        case "none": AnyView(Color.black)
+        case "equalizer": AnyView(EqualizerView(isPlaying: true, tint: .white).frame(width: 20, height: 16))
+        case let name where name.hasPrefix("eyes-"):
+            AnyView(EyesView(mood: moods[String(name.dropFirst(5))] ?? .idle).frame(width: 40, height: 22))
+        case let name where name.hasPrefix("icosa-"):
+            AnyView(IcosaPetView(input: IcosaInput(mood: moods[String(name.dropFirst(6))] ?? .idle)).frame(width: 40, height: 26))
+        default: AnyView(glow)
+        }
+        window.contentView = NSHostingView(rootView: view.frame(width: 289, height: 32).background(.black))
+        window.level = .statusBar   // a covered window, or one on another desktop, may stop drawing
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         window.orderFrontRegardless()
-        RunLoop.main.run(until: Date().addingTimeInterval(40))
+        if args.contains("--dark") {
+            // As if the display went off: this centre is the process's own.
+            ScreenRest.onChange { _ in }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+            }
+        }
+        // Real event handling: without it the system never says that the window is visible.
+        let end = Date().addingTimeInterval(value("--for").flatMap(Double.init) ?? 40)
+        while let event = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
         exit(0)
     }
 }

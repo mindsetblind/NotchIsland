@@ -44,7 +44,15 @@ final class MenuBarWatcher {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.check() }
             }
         }
-        // Menus can also change inside an app (another window, a plug-in): a cheap look every few seconds.
+        ScreenRest.onChange { [weak self] resting in
+            self?.timer?.invalidate()
+            if !resting { self?.startPolling() }
+        }
+        startPolling()
+    }
+
+    /// Menus can also change inside an app (another window, a plug-in): a cheap look every few seconds.
+    private func startPolling() {
         timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.check() }
         }

@@ -207,12 +207,12 @@ final class AppSettings: ObservableObject {
 
     // MARK: Placeholder picture
 
-    static var supportDir: URL {
+    static let supportDir: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("NotchIsland", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
-    }
+    }()
 
     private static var customPlaceholderURL: URL { supportDir.appendingPathComponent("placeholder-picture") }
 

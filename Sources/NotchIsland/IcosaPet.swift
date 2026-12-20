@@ -735,6 +735,7 @@ final class IcosaNSView: SCNView {
         preferredFramesPerSecond = fps
         rendersContinuously = true
         isPlaying = false
+        NotificationCenter.default.addObserver(self, selector: #selector(updatePlaying), name: ScreenRest.changed, object: nil)
         wantsLayer = true
         layer?.isOpaque = false
     }
@@ -746,7 +747,18 @@ final class IcosaNSView: SCNView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        isPlaying = window != nil
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(self, selector: #selector(updatePlaying), name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        }
+        updatePlaying()
+    }
+
+    /// Draws only while somebody can see it: continuous rendering doesn't stop by itself.
+    @objc private func updatePlaying() {
+        let visible = window?.occlusionState.contains(.visible) == true && !ScreenRest.isResting
+        rendersContinuously = visible
+        isPlaying = visible
     }
 
     override func layout() {
@@ -811,7 +823,8 @@ struct IcosaPetView: NSViewRepresentable {
         if view.pet.input != i { view.pet.input = i }
         // Calm moods move slowly: fewer frames, less work.
         let fast: Set<PetMood> = [.attention, .happy, .dancing, .munching, .scared, .failed, .waking, .listening, .presenting]
-        let target = i.reduceMotion ? 15 : i.mood == .sleeping ? 12 : fast.contains(i.mood) ? fps : min(fps, 20)
+        let target = i.reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? min(fps, 15)
+            : i.mood == .sleeping ? 12 : fast.contains(i.mood) ? fps : min(fps, 20)
         if view.preferredFramesPerSecond != target { view.preferredFramesPerSecond = target }
     }
 }
