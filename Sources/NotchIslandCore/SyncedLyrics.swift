@@ -97,6 +97,7 @@ public struct SyncedLyrics: Equatable, Sendable {
     private static func seconds(_ s: Substring) -> Double? {
         let parts = s.split(separator: ":")
         guard parts.count == 2, let m = Double(parts[0]), let sec = Double(parts[1]), m >= 0, sec >= 0 else { return nil }
-        return m * 60 + sec
+        let time = m * 60 + sec
+        return time < 86400 ? time : nil
     }
 }

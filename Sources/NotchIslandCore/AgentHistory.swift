@@ -24,12 +24,19 @@ public struct AgentLimit: Equatable, Sendable {
 
     public init(usedPercent: Int, resetsAt: Date?) { self.usedPercent = usedPercent; self.resetsAt = resetsAt }
 
+    /// A percent from someone else's file: 0…100, nil when it makes no sense.
+    static func percent(_ value: Double) -> Int? {
+        guard value.isFinite, abs(value) <= 1000 else { return nil }
+        return min(100, max(0, Int(value.rounded())))
+    }
+
     public var isAlmostOut: Bool { usedPercent >= 90 }
     public var isOut: Bool { usedPercent >= 100 }
 
     /// "сброс через 2 ч", "сброс в четверг".
     public func resetText(now: Date, calendar: Calendar = .current) -> String? {
-        guard let resetsAt, resetsAt > now else { return nil }
+        // No limit lasts longer than a month: a date further away is a mistake.
+        guard let resetsAt, resetsAt > now, resetsAt.timeIntervalSince(now) < 32 * 86400 else { return nil }
         let minutes = Int((resetsAt.timeIntervalSince(now) / 60).rounded(.up))
         if minutes < 60 { return "сброс через \(minutes) мин" }
         if minutes < 24 * 60 { return "сброс через \(Int((Double(minutes) / 60).rounded())) ч" }
@@ -108,7 +115,7 @@ public enum AgentHistoryParser {
             let resets = text.flatMap(iso.date(from:))
             // A window that has been reset since starts from zero.
             if let resets, resets <= now { return AgentLimit(usedPercent: 0, resetsAt: nil) }
-            return AgentLimit(usedPercent: min(100, max(0, Int(used.rounded()))), resetsAt: resets)
+            return AgentLimit.percent(used).map { AgentLimit(usedPercent: $0, resetsAt: resets) }
         }
         return found.max { $0.usedPercent < $1.usedPercent }.map { ($0, Date(timeIntervalSince1970: at / 1000)) }
     }
@@ -122,8 +129,8 @@ public enum AgentHistoryParser {
 
     static func codexLimit(_ d: [String: Any]) -> AgentLimit? {
         let windows = ["primary", "secondary"].compactMap { d[$0] as? [String: Any] }.compactMap { w -> AgentLimit? in
-            guard let used = ((w["used_percent"] ?? w["usedPercent"]) as? NSNumber)?.doubleValue else { return nil }
-            return AgentLimit(usedPercent: min(100, max(0, Int(used.rounded()))),
+            guard let used = ((w["used_percent"] ?? w["usedPercent"]) as? NSNumber).flatMap({ AgentLimit.percent($0.doubleValue) }) else { return nil }
+            return AgentLimit(usedPercent: used,
                               resetsAt: ((w["resets_at"] ?? w["resetsAt"]) as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) })
         }
         return windows.max { $0.usedPercent < $1.usedPercent }

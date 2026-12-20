@@ -63,7 +63,7 @@ public final class ClipboardStore: ObservableObject {
     public var fileURL: URL? {
         didSet {
             guard oldValue != fileURL else { return }
-            if let oldValue { try? FileManager.default.removeItem(at: oldValue) }
+            if let oldValue { Self.deleteFiles(of: oldValue) }
             save()
         }
     }
@@ -93,7 +93,7 @@ public final class ClipboardStore: ObservableObject {
         if let i = items.firstIndex(where: { $0.text == raw }) {
             items[i].copiedAt = now()
             if let sourceApp { items[i].sourceApp = sourceApp }
-            sortAndSave()
+            prune()
             return .bumped
         }
         items.append(ClipItem(text: raw, kind: Self.kind(of: trimmed), copiedAt: now(), sourceApp: sourceApp))
@@ -110,14 +110,14 @@ public final class ClipboardStore: ObservableObject {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         if pinned && items.filter(\.pinned).count >= policy.maxPinned { return }
         items[i].pinned = pinned
-        sortAndSave()
+        prune()
     }
 
     /// Marks an item as just used (copied back from the history).
     public func touch(_ id: UUID) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         items[i].copiedAt = now()
-        sortAndSave()
+        prune()
     }
 
     /// Removes everything except pinned items.
@@ -129,7 +129,12 @@ public final class ClipboardStore: ObservableObject {
     /// Removes everything, pinned included, and deletes the file right away.
     public func clearAll() {
         items.removeAll()
-        if let fileURL { try? FileManager.default.removeItem(at: fileURL) }
+        if let fileURL { Self.deleteFiles(of: fileURL) }
+    }
+
+    /// The history and its unreadable copies: they hold copied text too.
+    private static func deleteFiles(of file: URL) {
+        for url in [file] + setAside(of: file) { try? FileManager.default.removeItem(at: url) }
     }
 
     /// Applies the age and count limits (called on every add and when the policy changes; also call
@@ -186,20 +191,28 @@ public final class ClipboardStore: ObservableObject {
             items = try JSONDecoder.clipboard.decode(FileFormat.self, from: data).items
         } catch {
             // Never silently destroy history: keep the unreadable file next to the new one.
-            let aside = fileURL.deletingPathExtension().appendingPathExtension("unreadable.json")
-            try? FileManager.default.removeItem(at: aside)
-            try? FileManager.default.moveItem(at: fileURL, to: aside)
+            _ = try? FreeName.place(fileURL, as: Self.asideBase(fileURL), "json")
+            for old in Self.setAside(of: fileURL).dropFirst(Self.keptUnreadable) { try? FileManager.default.removeItem(at: old) }
             items = []
         }
     }
 
-    private func sortItems() {
-        items.sort { $0.pinned != $1.pinned ? $0.pinned : $0.copiedAt > $1.copiedAt }
+    private static let keptUnreadable = 3
+
+    private static func asideBase(_ file: URL) -> URL { file.deletingPathExtension().appendingPathExtension("unreadable") }
+
+    /// Unreadable histories kept next to the file, newest first.
+    private static func setAside(of file: URL) -> [URL] {
+        let name = NSRegularExpression.escapedPattern(for: asideBase(file).lastPathComponent)
+        let all = (try? FileManager.default.contentsOfDirectory(at: file.deletingLastPathComponent(),
+                                                                includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        func date(_ url: URL) -> Date { (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast }
+        return all.filter { $0.lastPathComponent.range(of: "^\(name)( \\d+)?\\.json$", options: .regularExpression) != nil }
+            .sorted { date($0) > date($1) }
     }
 
-    private func sortAndSave() {
-        sortItems()
-        save()
+    private func sortItems() {
+        items.sort { $0.pinned != $1.pinned ? $0.pinned : $0.copiedAt > $1.copiedAt }
     }
 
     /// Replaces the items for UI snapshots without touching the history file.

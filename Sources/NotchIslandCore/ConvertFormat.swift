@@ -50,4 +50,24 @@ public enum FreeName {
             n += 1
         }
     }
+
+    /// Moves a finished file to the first free name. The name is taken in the same step, so two files
+    /// made at once never replace each other.
+    public static func place(_ made: URL, as base: URL, _ ext: String) throws -> URL {
+        var taken: Set<String> = []
+        while true {
+            let out = url(base, ext) { taken.contains($0.path) || FileManager.default.fileExists(atPath: $0.path) }
+            if renamex_np(made.path, out.path, UInt32(RENAME_EXCL)) == 0 { return out }
+            switch errno {
+            case EEXIST: taken.insert(out.path)
+            case ENOTSUP, EINVAL, EXDEV:
+                // Some disks can't do that in one step; this one refuses to overwrite too.
+                do {
+                    try FileManager.default.moveItem(at: made, to: out)
+                    return out
+                } catch CocoaError.fileWriteFileExists { taken.insert(out.path) }
+            case let code: throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+            }
+        }
+    }
 }
