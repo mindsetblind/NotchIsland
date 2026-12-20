@@ -83,4 +83,16 @@ import Testing
         long.add(title: "a", artist: "x", length: 1, seconds: 1e30, at: now.addingTimeInterval(-60), sameAsLast: false)
         _ = long.week(now: now, calendar: utc)
     }
+
+    @MainActor @Test func anExpiredAlertDoesNotComeBack() {
+        var t = now
+        let c = ActivityCoordinator<String>(now: { t }, scheduler: { _, _ in {} })   // the timer is late
+        c.post(ActivityID(.battery), "battery", duration: 2, priority: 10)
+        t = now.addingTimeInterval(3)
+        c.post(ActivityID(.agent), "agent", duration: 3, priority: 90)
+        #expect(c.current?.payload == "agent")
+        t = now.addingTimeInterval(7)
+        c.advance()
+        #expect(c.current == nil)
+    }
 }
