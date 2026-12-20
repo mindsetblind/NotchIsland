@@ -105,6 +105,9 @@ final class IslandModel: ObservableObject {
     @Published private(set) var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     /// Whose sessions the Agents tab lists (nil = everybody's).
     @Published var agentFilter: CodingAgent?
+    /// Home shows one AI up close: its limits first, its recent sessions from there.
+    enum AgentCard: Equatable { case limits(CodingAgent), sessions(CodingAgent) }
+    @Published var agentCard: AgentCard?
     private var historyObserver: Any?
     @Published private(set) var battery = Battery.read()
 
