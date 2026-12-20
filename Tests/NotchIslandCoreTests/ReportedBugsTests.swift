@@ -145,6 +145,18 @@ import Testing
         #expect(try kept() == ["bad6", "bad7", "bad8"])
     }
 
+    @Test func aFlickInOneEventChangesTheTrack() {
+        var missed = 0
+        for length in 40..<140 {
+            for parts in 1...10 {
+                var swipe = IslandSwipe()
+                let actions = (0..<parts).compactMap { _ in swipe.move(dx: -Double(length) / Double(parts), dy: 0) }
+                if actions != [.next] { missed += 1 }
+            }
+        }
+        #expect(missed == 0)
+    }
+
     @MainActor @Test func clearingTheHistoryRemovesItsUnreadableCopiesToo() throws {
         let dir = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: dir) }
