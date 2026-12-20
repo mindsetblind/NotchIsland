@@ -1,11 +1,31 @@
 import Foundation
 import NotchIslandCore
 
+/// Where the player is inside the line being sung.
+struct LinePace: Equatable {
+    let start: Double
+    let end: Double?
+    let position: Double
+    let at: Date
+    let moving: Bool
+
+    func elapsed(at date: Date) -> Double { position - start + (moving ? date.timeIntervalSince(at) : 0) }
+
+    /// Players report the position with a small jitter: that is not a reason to start the line over.
+    static func == (a: LinePace, b: LinePace) -> Bool {
+        guard a.start == b.start, a.end == b.end, a.moving == b.moving else { return false }
+        let now = Date()
+        return abs(a.elapsed(at: now) - b.elapsed(at: now)) < 0.4
+    }
+}
+
 /// The line being sung right now. Off by default: the words come from lrclib.net, which gets the
 /// title, artist, album and length of the track (and nothing else).
 @MainActor
 final class LyricsService: ObservableObject {
     @Published private(set) var line: String?
+    /// How far the singing of `line` has got: a long line runs along with it.
+    @Published private(set) var pace: LinePace?
     enum Status { case off, loading, found, missing }
     @Published private(set) var status = Status.off
     /// The part that repeats is being sung: the pet dances harder.
@@ -44,7 +64,9 @@ final class LyricsService: ObservableObject {
         }
         set(.found)
         let position = np.position(at: Date())
-        show(lyrics.line(at: position), chorus: lyrics.isChorus(at: position))
+        show(lyrics.line(at: position), chorus: lyrics.isChorus(at: position), pace: lyrics.span(at: position).map {
+            LinePace(start: $0.start, end: $0.end, position: position, at: Date(), moving: np.isPlaying)
+        })
         // One wake-up per line, only while playing.
         guard np.isPlaying, let next = lyrics.nextChange(after: position) else { return }
         let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.update(np, enabled: true) } }
@@ -61,7 +83,8 @@ final class LyricsService: ObservableObject {
         if value != status { status = value }
     }
 
-    private func show(_ text: String?, chorus: Bool) {
+    private func show(_ text: String?, chorus: Bool, pace: LinePace? = nil) {
+        if pace != self.pace { self.pace = pace }
         if text != line { line = text }
         if chorus != self.chorus { self.chorus = chorus }
     }

@@ -163,6 +163,11 @@ struct CompactIsland<Ears: View>: View {
                     .padding(.horizontal, 20)
                     .frame(width: s.width, height: IslandModel.lineHeight - 4)
                     .transition(.opacity)
+            } else if let line, let pace = line.pace, RunningLine.width(of: line.text) > s.width - 2 * RunningLine.margin {
+                RunningLine(text: line.text, color: line.color, pace: pace)
+                    .frame(width: s.width, height: IslandModel.lineHeight - 4)
+                    .id("\(pace.start) \(line.text)")
+                    .transition(.opacity)
             } else if let line {
                 Text(line.text)
                     .font(.system(size: 12.5))
