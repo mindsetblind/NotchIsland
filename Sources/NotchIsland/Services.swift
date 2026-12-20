@@ -237,16 +237,13 @@ final class MediaService: @unchecked Sendable {
     // MARK: Apple Music playlist
 
     /// Tracks of the playlist Music is playing from (call off the main thread; runs on the AppleScript queue).
-    func musicContext(limit: Int = 5000) -> PlaybackContext? {
+    func musicContext() -> PlaybackContext? {
         let source = """
         with timeout of 10 seconds
         tell application "Music"
             set p to current playlist
-            set total to count of tracks of p
-            if total = 0 then return {name of p, {}, {}, {}, {}}
-            set b to total
-            if b > \(limit) then set b to \(limit)
-            return {name of p, name of tracks 1 thru b of p, artist of tracks 1 thru b of p, duration of tracks 1 thru b of p, database ID of tracks 1 thru b of p}
+            if (count of tracks of p) = 0 then return {name of p, {}, {}, {}, {}}
+            return {name of p, name of tracks of p, artist of tracks of p, duration of tracks of p, database ID of tracks of p}
         end tell
         end timeout
         """
