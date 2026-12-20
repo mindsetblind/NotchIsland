@@ -515,6 +515,9 @@ enum TabsCapture {
         // Collapsed.
         model.fillMusicForSnapshots(np, cover: cover, liked: true)
         shot("small-music")
+        model.showVolumeForSnapshots(true)
+        shot("small-volume")
+        model.showVolumeForSnapshots(false)
         model.setHoverHint(true)
         shot("small-music-hover")
         model.setHoverHint(false)
@@ -543,6 +546,18 @@ enum TabsCapture {
         model.post(.device, "x", .device(DeviceEvent(name: "AirPods Pro", symbol: "airpodspro", connected: true, battery: 85, detail: nil)), duration: 3)
         shot("small-device")
         pump(2.5)
+
+        // The pet's newer moods, big and as beside the notch.
+        let island = window.contentView!
+        let moods: [PetMood] = [.dancing, .raving, .petted, .loving, .waking]
+        window.contentView = NSHostingView(rootView: VStack(spacing: 30) {
+            HStack(spacing: 20) { ForEach(Array(moods.enumerated()), id: \.offset) { PetFace(mood: $1, size: 70) } }
+            HStack(spacing: 20) { ForEach(Array(moods.enumerated()), id: \.offset) { PetView(mood: $1).frame(width: 112) } }
+        }.frame(width: size.width, height: size.height).background(.black))
+        host = window.contentView!
+        shot("pet-moods")
+        window.contentView = island
+        host = island
 
         // Open.
         model.setHovering(true)

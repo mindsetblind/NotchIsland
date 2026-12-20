@@ -354,6 +354,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let earStart = model.notchSize.width / 2 + (model.state == .idle ? 0 : EarsLayout<EmptyView, EmptyView>.notchGap)
         let faceX = screen.frame.midX + (earStart + rightEdge) / 2
         let fromTop = screen.frame.maxY - mouse.y
+        let touches = abs(mouse.x - faceX) < 24 && fromTop <= model.notchSize.height + 2
+        model.strokePet(x: touches ? mouse.x : nil)
         guard fromTop < 260 else { return model.setPetGaze(nil) }
         let raw = max(-1, min(1, (mouse.x - faceX) / 220))
         model.setPetGaze((raw * 4).rounded() / 4)   // quarter steps: no re-render on every pixel

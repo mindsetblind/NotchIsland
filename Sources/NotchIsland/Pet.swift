@@ -19,6 +19,9 @@ enum PetMood: Equatable {
     case thinking    // working something out
     case presenting  // unused for now: has something to show
     case failed      // a build failed: a glitch, then sad
+    case petted      // stroked with the pointer: squints and blushes
+    case loving      // a track you like: hearts for eyes
+    case raving      // the chorus: dances harder
 
     /// The cat has no animations of its own for the newer moods.
     var catFallback: PetMood {
@@ -26,6 +29,8 @@ enum PetMood: Equatable {
         case .listening, .presenting: return .attention
         case .thinking: return .working
         case .failed: return .sad
+        case .petted, .loving: return .happy
+        case .raving: return .dancing
         default: return self
         }
     }

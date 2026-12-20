@@ -228,7 +228,9 @@ struct DeskWidgetView: View {
             let n = model.petAgents
             return n > 1 ? "Claude работает · \(n)" : "Claude работает"
         case .happy: return "Доволен"
-        case .dancing:
+        case .petted: return "Мурчит"
+        case .loving: return "Любимый трек"
+        case .dancing, .raving:
             guard let track = model.nowPlaying, !track.title.isEmpty else { return "Слушает музыку" }
             return track.artist.isEmpty ? track.title : "\(track.title) — \(track.artist)"
         case .full: return "Файлы на полке"

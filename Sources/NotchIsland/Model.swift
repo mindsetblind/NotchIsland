@@ -421,6 +421,12 @@ final class IslandModel: ObservableObject {
 
     // MARK: - Likes
 
+    /// A track you like has come on: the pet is in love for a moment.
+    private func foundLiked(_ value: Bool?) {
+        liked = value
+        if value == true, nowPlaying?.isPlaying == true { react(.loving, for: 2.5) }
+    }
+
     private func refreshLiked() {
         liked = nil
         guard let np = nowPlaying else { return }
@@ -431,12 +437,12 @@ final class IslandModel: ObservableObject {
             guard let uri = np.trackURI, uri.hasPrefix("spotify:track:"), spotifyLoggedIn else { return }
             Task { @MainActor in
                 let value = try? await spotify.isLiked(uri)
-                if nowPlaying?.trackKey == key { liked = value ?? nil }
+                if nowPlaying?.trackKey == key { foundLiked(value ?? nil) }
             }
         case .music:
             Task { @MainActor in
                 let value = await media.musicLiked()
-                if nowPlaying?.trackKey == key { liked = value }
+                if nowPlaying?.trackKey == key { foundLiked(value) }
             }
         }
     }
@@ -463,7 +469,7 @@ final class IslandModel: ObservableObject {
             }
         }
         withAnimation(Self.spring) { liked = on }
-        if on { react(.happy, for: 2.5) }
+        if on { react(.loving, for: 2.5) }
     }
 
     // MARK: - Pet (always visible right of the notch)
@@ -490,6 +496,7 @@ final class IslandModel: ObservableObject {
     var petMood: PetMood {
         // Shelf story: mouth open while a file is dragged, chewing when it lands, full cheeks while it sits there.
         if fileDragActive { return .hungry }
+        if Date() < pettedUntil { return .petted }
         if Date() < munchUntil { return .munching }
         if claude.isAnyWaiting { return .attention }
         if claude.isAnyWorking { return .working }
@@ -497,7 +504,7 @@ final class IslandModel: ObservableObject {
         // frozen in ^ ^ for that long stops blinking, dancing and sleeping.
         if let r = reaction, Date() >= r.from, Date() < r.until { return r.mood }
         // Music beats a full mouth (the shelf may stay full for days); a full mouth beats a nap.
-        if nowPlaying?.isPlaying == true { return .dancing }
+        if nowPlaying?.isPlaying == true { return lyrics.chorus ? .raving : .dancing }
         if !shelf.isEmpty { return .full }
         if isSleepy { return .sleeping }
         return .idle
@@ -532,6 +539,31 @@ final class IslandModel: ObservableObject {
         return set
     }
 
+    private var strokes = StrokeDetector()
+    private var pettedUntil = Date.distantPast
+
+    /// The pointer moves over the pet beside the notch; nil = it left.
+    func strokePet(x: CGFloat?) {
+        guard let x else { return strokes.leave() }
+        guard strokes.move(x: x, at: Date()) else { return }
+        let already = Date() < pettedUntil
+        pettedUntil = Date().addingTimeInterval(1.2)
+        guard !already else { return }
+        Usage.track(.catPetted)
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        objectWillChange.send()
+        settlePet()
+    }
+
+    private func settlePet() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.1, pettedUntil.timeIntervalSinceNow + 0.05)) { [weak self] in
+            guard let self else { return }
+            if Date() < self.pettedUntil { self.settlePet() } else { self.objectWillChange.send() }
+        }
+    }
+
+    private var longWork = LongWork()
+
     /// The cat chews for a moment after a file lands on the shelf.
     private var munchUntil = Date.distantPast
     private func munch() {
@@ -540,9 +572,13 @@ final class IslandModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.55) { [weak self] in self?.objectWillChange.send() }
     }
 
+    private static var idleSeconds: TimeInterval {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+    }
+
     /// Nobody has touched the Mac for 5 minutes, or it's the middle of the night.
     private var isSleepy: Bool {
-        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        let idle = Self.idleSeconds
         if idle > 5 * 60 { return true }
         guard settings.petSleepsAtNight else { return false }
         // At night it dozes off sooner — but not while you're actually using the Mac.
@@ -573,6 +609,7 @@ final class IslandModel: ObservableObject {
 
     /// Moods that change with time (sleep) don't trigger a re-render by themselves — check now and then.
     private func checkPetMood() {
+        if longWork.check(idle: Self.idleSeconds, at: Date()) { react(.waking, for: 2.8) }   // a yawn: time for a break
         let mood = petMood
         guard mood != lastPetMood else { return }
         lastPetMood = mood
@@ -1314,6 +1351,9 @@ final class IslandModel: ObservableObject {
     }
 
     /// Snapshot mode only: fill lists with sample data without touching what's saved.
+    /// Without touching the real player.
+    func showVolumeForSnapshots(_ on: Bool) { turningVolume = on }
+
     func fillMusicForSnapshots(_ np: NowPlaying?, cover: NSImage?, liked: Bool? = nil) {
         nowPlaying = np
         artwork = cover

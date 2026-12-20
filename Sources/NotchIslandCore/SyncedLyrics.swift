@@ -25,6 +25,39 @@ public struct SyncedLyrics: Equatable, Sendable {
         }
         guard !out.isEmpty else { return nil }
         lines = out.sorted { $0.time < $1.time }
+        choruses = Self.choruses(in: lines)
+    }
+
+    /// Parts sung more than once, three lines or longer. Empty when nearly everything repeats: then
+    /// there is nothing to single out.
+    public let choruses: [ClosedRange<Double>]
+
+    public func isChorus(at position: Double) -> Bool { choruses.contains { $0.contains(position) } }
+
+    private static func choruses(in all: [Line]) -> [ClosedRange<Double>] {
+        let lines = all.filter { !$0.text.isEmpty }
+        func key(_ s: String) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }) }
+        let keys = lines.map { key($0.text) }
+        /// The same three lines in a row somewhere else.
+        var seen: [[String]: [Int]] = [:]
+        for i in keys.indices.dropLast(2) { seen[Array(keys[i...i + 2]), default: []].append(i) }
+        var inside = Array(repeating: false, count: lines.count)
+        for (run, at) in seen where Set(run).count > 1 && (at.last ?? 0) - (at.first ?? 0) >= 3 {
+            for i in at { for j in i...i + 2 { inside[j] = true } }
+        }
+        guard let first = lines.first, let last = lines.last, inside.contains(true) else { return [] }
+        var out: [ClosedRange<Double>] = []
+        var i = 0
+        while i < lines.count {
+            guard inside[i] else { i += 1; continue }
+            var j = i
+            while j + 1 < lines.count, inside[j + 1], lines[j + 1].time - lines[j].time < 15 { j += 1 }
+            let end = j + 1 < lines.count ? min(lines[j + 1].time, lines[j].time + 6) : lines[j].time + 6
+            out.append(lines[i].time...end)
+            i = j + 1
+        }
+        let sung = out.reduce(0) { $0 + $1.upperBound - $1.lowerBound }
+        return sung > 0.7 * (last.time - first.time) ? [] : out
     }
 
     /// The line being sung at `position`; nil before the first one and during instrumental gaps (empty lines).
@@ -38,7 +71,9 @@ public struct SyncedLyrics: Equatable, Sendable {
 
     /// When the shown line changes next, so nobody has to poll.
     public func nextChange(after position: Double) -> Double? {
-        lines.first { $0.time > position }?.time
+        let line = lines.first { $0.time > position }?.time
+        let end = choruses.first { $0.contains(position) && $0.upperBound > position }?.upperBound
+        return [line, end].compactMap { $0 }.min()
     }
 
     private func index(at position: Double) -> Int? {

@@ -8,6 +8,8 @@ final class LyricsService: ObservableObject {
     @Published private(set) var line: String?
     enum Status { case off, loading, found, missing }
     @Published private(set) var status = Status.off
+    /// The part that repeats is being sung: the pet dances harder.
+    @Published private(set) var chorus = false
 
     private var key: String?
     private var lyrics: SyncedLyrics?
@@ -25,13 +27,13 @@ final class LyricsService: ObservableObject {
             key = nil
             lyrics = nil
             set(.off)
-            return show(nil)
+            return show(nil, chorus: false)
         }
         if np.trackKey != key {
             stopLoading()
             key = np.trackKey
             lyrics = cache.value(for: np.trackKey)
-            show(nil)
+            show(nil, chorus: false)
         }
         guard let lyrics else {
             if !missing.shouldTry(np.trackKey, now: Date()) { return set(.missing) }
@@ -42,7 +44,7 @@ final class LyricsService: ObservableObject {
         }
         set(.found)
         let position = np.position(at: Date())
-        show(lyrics.line(at: position))
+        show(lyrics.line(at: position), chorus: lyrics.isChorus(at: position))
         // One wake-up per line, only while playing.
         guard np.isPlaying, let next = lyrics.nextChange(after: position) else { return }
         let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.update(np, enabled: true) } }
@@ -59,8 +61,9 @@ final class LyricsService: ObservableObject {
         if value != status { status = value }
     }
 
-    private func show(_ text: String?) {
+    private func show(_ text: String?, chorus: Bool) {
         if text != line { line = text }
+        if chorus != self.chorus { self.chorus = chorus }
     }
 
     private static let session: URLSession = {
