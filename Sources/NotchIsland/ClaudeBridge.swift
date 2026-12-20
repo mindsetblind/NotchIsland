@@ -12,6 +12,8 @@ struct ClaudeSession: Identifiable, Equatable {
     var status: Status = .idle
     var activity: String = ""
     var updatedAt = Date()
+    /// When the current answer began.
+    var startedAt: Date?
     var appPID: pid_t?             // terminal / app hosting the session, for "jump to"
 
     var project: String { (cwd as NSString).lastPathComponent }
@@ -35,6 +37,7 @@ struct AgentPeek: Equatable {
     let project: String
     let text: String
     let mood: PetMood
+    var agent: CodingAgent = .claude
 }
 
 /// Live state of Claude Code sessions, fed by `notchisland-hook` through a Unix socket.
@@ -48,7 +51,17 @@ final class ClaudeMonitor: ObservableObject {
     private var sweeper: Timer?
 
     var isAnyWorking: Bool { sessions.contains { $0.status == .working } }
+    /// Who is busy right now, in a stable order: the eyes pet turns into their marks.
+    var workingAgents: [CodingAgent] {
+        CodingAgent.allCases.filter { agent in sessions.contains { $0.agent == agent && $0.status == .working } }
+    }
     var isAnyWaiting: Bool { !permissions.isEmpty || sessions.contains { $0.status == .waiting } }
+
+    /// The one the collapsed island shows: whoever waits for you first, then the latest worker.
+    var leadingSession: ClaudeSession? {
+        sessions.first { $0.status == .waiting }
+            ?? sessions.filter { $0.status == .working }.max { $0.updatedAt < $1.updatedAt }
+    }
 
     /// The face to show for the agents overall.
     var mood: PetMood {
@@ -59,7 +72,10 @@ final class ClaudeMonitor: ObservableObject {
     }
 
     /// Snapshot mode only: sample sessions and a pending permission.
-    func fillForSnapshots() {
+    func dismissPermissionsForSnapshots() { permissions = [] }
+    func clearForSnapshots() { sessions = []; permissions = [] }
+
+    func fillForSnapshots(waiting: Bool = true, agent: CodingAgent = .claude, both: Bool = false) {
         sessions = [
             ClaudeSession(id: "a", cwd: "/Users/me/myMacUtilities/NotchIsland", status: .working,
                           activity: "Правит Views.swift  +12 −3", updatedAt: Date().addingTimeInterval(-20)),
@@ -68,6 +84,13 @@ final class ClaudeMonitor: ObservableObject {
             ClaudeSession(id: "c", cwd: "/Users/me/Projects/Notes", status: .done,
                           activity: "Готово", updatedAt: Date().addingTimeInterval(-600)),
         ]
+        sessions[0].startedAt = Date().addingTimeInterval(-754)
+        sessions[0].agent = agent
+        if !waiting { sessions.remove(at: 1) }
+        if both {
+            sessions.append(ClaudeSession(id: "d", cwd: "/Users/me/Projects/Notes", status: .working, activity: "", updatedAt: Date()))
+            sessions[sessions.count - 1].agent = .codex
+        }
         permissions = [PermissionAsk(sessionID: "a", project: "NotchIsland", toolName: "Bash", title: "Запустить команду",
                                      detail: "swift build -c release && ./build.sh --install",
                                      suggestions: [["type": "addRules"]], connection: -1)]
@@ -118,8 +141,10 @@ final class ClaudeMonitor: ObservableObject {
             s.activity = "Сессия началась"
         case "UserPromptSubmit":
             s.status = .working
+            s.startedAt = Date()
             s.activity = "Думает…"
         case "PreToolUse":
+            if s.status != .working, s.status != .waiting { s.startedAt = Date() }
             s.status = .working
             s.activity = Self.describe(tool: e["tool_name"] as? String, input: e["tool_input"] as? [String: Any])
         case "PostToolUse":
@@ -142,12 +167,12 @@ final class ClaudeMonitor: ObservableObject {
             if ["idle_prompt", "agent_needs_input", "elicitation_dialog", "elicitation_url_dialog"].contains(type) {
                 s.status = .waiting
                 s.activity = "Ждёт твоего ответа"
-                showPeek(AgentPeek(project: s.project, text: "ждёт ответа", mood: .attention))
+                showPeek(AgentPeek(project: s.project, text: "ждёт ответа", mood: .attention, agent: agent))
             }
         case "Stop":
             s.status = .done
             s.activity = "Готово"
-            showPeek(AgentPeek(project: s.project, text: "готово", mood: .happy))
+            showPeek(AgentPeek(project: s.project, text: "готово", mood: .happy, agent: agent))
             if AppSettings.shared.claudeSounds { NotificationSound.named(AppSettings.shared.agentDoneSound).play() }
         case "SessionEnd":
             withAnimation(IslandModel.spring) { sessions.removeAll { $0.id == sid } }

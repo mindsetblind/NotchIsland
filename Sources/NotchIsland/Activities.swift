@@ -7,43 +7,38 @@ import SwiftUI
 enum IslandActivity: Equatable {
     // Live
     case music
-    case pomodoro
     case agent
     // Alerts
     case charging(Battery)
     case device(DeviceEvent)
     case color(String)
-    case pomodoroPeek(PomodoroPeek)
     case agentPeek(AgentPeek)
     case notice(Notice)
 
     var state: IslandState {
         switch self {
         case .music: return .music
-        case .pomodoro: return .pomodoro
         case .agent: return .agent
         case .charging: return .charging
         case .device: return .device
         case .color: return .color
-        case .pomodoroPeek: return .pomodoroPeek
         case .agentPeek: return .agentPeek
         case .notice: return .notice
         }
     }
 }
 
-/// Generic compact content: icon + title on the left ear, detail / elapsed time / progress on the right.
+/// Generic compact content: an icon on the left, a short value / clock / progress on the right, the title below.
 struct Notice: Equatable {
     enum Tint: Equatable {
-        case white, green, red, orange, yellow, blue
+        case white, green, red, yellow, blue
 
         var color: Color {
             switch self {
             case .white: return .white
             case .green: return Color(nsColor: .systemGreen)
             case .red: return Color(nsColor: .systemRed)
-            case .orange: return Color(nsColor: .systemOrange)
-            case .yellow: return Color(nsColor: .systemYellow)
+            case .yellow: return IslandColor.yellow
             case .blue: return Color(nsColor: .systemBlue)
             }
         }
@@ -60,10 +55,17 @@ struct Notice: Equatable {
     var spinning = false
     /// Tab to open when the island is clicked while this is shown.
     var tab: IslandTab?
-    /// The pet's offer: a click opens the pet with this request (and its face replaces the symbol).
-    var petRequest: String?
     /// A received file (Portal): its thumbnail is shown on the right, a click opens it.
     var file: URL?
+    /// About an AI agent: its icon replaces the symbol.
+    var agent: CodingAgent?
+
+    /// A short value ("10%", "0:42") fits beside the notch; longer details join the title below it.
+    var shortDetail: String? { detail.flatMap { $0.count <= 6 ? $0 : nil } }
+    var line: String {
+        guard let detail, shortDetail == nil else { return title }
+        return "\(title) · \(detail)"
+    }
 }
 
 typealias IslandActivities = ActivityCoordinator<IslandActivity>
@@ -81,52 +83,52 @@ extension IslandActivities {
 
 // MARK: - Generic compact view
 
+/// Short alerts: an icon at the left edge, a value at the right one (the words go below, see `compactLine`).
+struct AlertEars<Left: View, Right: View>: View {
+    @ObservedObject var model: IslandModel
+    @ViewBuilder var left: Left
+    @ViewBuilder var right: Right
+
+    var body: some View {
+        EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height, ears: model.ears(for: model.state)) {
+            left.padding(.leading, 18).frame(maxWidth: .infinity, alignment: .leading)
+        } right: {
+            right.padding(.trailing, 18).frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct NoticeView: View {
     @ObservedObject var model: IslandModel
     let notice: Notice
 
     var body: some View {
-        EarsLayout(notchWidth: model.notchSize.width, height: model.notchSize.height) {
-            HStack(spacing: 7) {
-                if notice.spinning {
-                    SpinnerView(color: notice.tint.color).frame(width: 14, height: 14)
-                } else if notice.petRequest != nil {
-                    PetView(mood: .attention, size: 14)
-                }
-                // Quiet: no icon, the title in plain text; colour is left to the value on the right.
-                Text(notice.title.lowercased())
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+        AlertEars(model: model) {
+            if notice.spinning {
+                SpinnerView(color: notice.tint.color).frame(width: 15, height: 15)
+            } else if let agent = notice.agent {
+                AgentIcon(agent: agent, size: 20)
+            } else {
+                Image(systemName: notice.symbol).font(.system(size: 14)).foregroundStyle(notice.tint.color)
             }
-            .padding(.leading, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
         } right: {
-            right
-                .font(.system(size: 12).monospacedDigit())
-                .lineLimit(1)
-                .padding(.trailing, 14)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            right.font(.system(size: 13, weight: .medium).monospacedDigit()).lineLimit(1)
         }
-        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var right: some View {
         if let file = notice.file {
-            HStack(spacing: 6) {
-                if let detail = notice.detail { Text(detail).foregroundStyle(.secondary) }
-                FileThumbnailView(url: file, side: 20)
-            }
+            FileThumbnailView(url: file, side: 20)
         } else if let start = notice.startedAt {
             // Updates once a second only while it's on screen.
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                Text(formatElapsed(ctx.date.timeIntervalSince(start))).foregroundStyle(notice.tint.color)
+                Text(formatElapsed(ctx.date.timeIntervalSince(start))).foregroundStyle(.white.opacity(0.9))
             }
         } else if let progress = notice.progress {
-            PomodoroRing(progress: progress, color: notice.tint.color, lineWidth: 2.5).frame(width: 15, height: 15)
-        } else if let detail = notice.detail {
-            Text(detail).foregroundStyle(notice.tint == .white ? .secondary : notice.tint.color)
+            ProgressRing(progress: progress, color: notice.tint.color, lineWidth: 2.5).frame(width: 15, height: 15)
+        } else if let detail = notice.shortDetail {
+            Text(detail).foregroundStyle(.white.opacity(0.9))
         }
     }
 }
@@ -181,5 +183,22 @@ final class SpinnerNSView: NSView {
         spin.duration = 0.9
         spin.repeatCount = .infinity
         arc.add(spin, forKey: "spin")
+    }
+}
+
+/// Thin determinate ring: progress of a running task.
+struct ProgressRing: View {
+    let progress: Double
+    let color: Color
+    var lineWidth: CGFloat = 4
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(color.opacity(0.2), lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: max(0.001, progress))
+                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
     }
 }

@@ -50,17 +50,17 @@ struct ActivityCoordinatorTests {
     @Test func highestPriorityLiveActivityWins() {
         c.setLive(ActivityID(.music), "music")
         #expect(c.current?.payload == "music")
-        c.setLive(ActivityID(.pomodoro), "pomodoro")
-        #expect(c.current?.payload == "pomodoro")
+        c.setLive(ActivityID(.agent), "agent")
+        #expect(c.current?.payload == "agent")
         #expect(c.secondary?.payload == "music")
-        c.endLive(ActivityID(.pomodoro))
+        c.endLive(ActivityID(.agent))
         #expect(c.current?.payload == "music")
         #expect(c.secondary == nil)
     }
 
     @Test func userPriorityOrderIsRespected() {
         c.setLive(ActivityID(.music), "music")
-        c.setLive(ActivityID(.pomodoro), "pomodoro")
+        c.setLive(ActivityID(.agent), "agent")
         c.priorityOverrides = [.music: 100]
         #expect(c.current?.payload == "music")
     }
@@ -197,7 +197,7 @@ struct ActivityCoordinatorTests {
     }
 
     @Test func endingUnknownLiveActivityIsHarmless() {
-        c.endLive(ActivityID(.pomodoro))
+        c.endLive(ActivityID(.agent))
         c.dismiss(ActivityID(.device))
         c.advance()
         #expect(c.current == nil)

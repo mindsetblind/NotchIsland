@@ -142,120 +142,81 @@ struct ClipboardTab: View {
 
     var body: some View {
         if !settings.clipboardEnabled {
-            HStack(spacing: 14) {
-                tile("doc.on.clipboard")
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("История буфера обмена").font(.system(size: 13)).foregroundStyle(.white.opacity(0.75))
-                    Text("Текст и ссылки хранятся только на этом Mac. Скрытое менеджерами паролей и похожее на токены не записывается.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    PillButton(title: "Включить") { settings.clipboardEnabled = true }
-                }
-                Spacer(minLength: 0)
+            message("История буфера обмена", "Текст и ссылки хранятся только на этом Mac. Скрытое менеджерами паролей и похожее на токены не записывается.") {
+                PillButton(title: "Включить") { settings.clipboardEnabled = true }
             }
+        } else if store.items.isEmpty {
+            message(settings.clipboardPaused ? "Запись приостановлена" : "Пока пусто",
+                    "Скопируй текст или ссылку, они появятся здесь. Клик по карточке копирует снова.") { EmptyView() }
         } else {
-            HStack(spacing: 10) {
-                VStack(spacing: 4) {
-                    IconButton(systemName: "magnifyingglass", size: 12) { model.openClipboardSearch() }
-                        .help("Поиск в истории")
-                        .accessibilityLabel("Поиск в истории буфера")
-                    IconButton(systemName: settings.clipboardPaused ? "play.fill" : "pause.fill", size: 11) {
-                        settings.clipboardPaused.toggle()
-                    }
-                    .foregroundStyle(settings.clipboardPaused ? Color.orange : Color.secondary)
-                    .help(settings.clipboardPaused ? "Продолжить запись" : "Приостановить запись")
-                    .accessibilityLabel(settings.clipboardPaused ? "Продолжить запись буфера" : "Приостановить запись буфера")
-                    Spacer(minLength: 0)
-                }
-                .frame(width: 30)
-
-                if store.items.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(settings.clipboardPaused ? "Запись приостановлена" : "Пока пусто")
-                            .font(.system(size: 13))
-                        Text("Скопируй текст или ссылку — они появятся здесь. Клик по карточке копирует снова.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                } else {
-                    HScroll {
-                        HStack(spacing: 8) {
-                            ForEach(store.items) { item in
-                                ClipCard(history: history, item: item)
-                                    .transition(.scale(0.8).combined(with: .opacity))
-                            }
-                        }
-                        .padding(.horizontal, 2)
+            HScroll {
+                HStack(spacing: 10) {
+                    ForEach(store.items) { item in
+                        ClipCard(history: history, item: item).transition(.scale(0.9).combined(with: .opacity))
                     }
                 }
             }
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
     }
 
-    private func tile(_ symbol: String) -> some View {
-        RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.1), lineWidth: 0.5)
-            .frame(width: IslandModel.artworkSize, height: IslandModel.artworkSize)
-            .overlay(Image(systemName: symbol).font(.system(size: 28)).foregroundStyle(.secondary))
+    private func message<B: View>(_ title: String, _ text: String, @ViewBuilder button: () -> B) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.system(size: 15, weight: .semibold))
+            Text(text).font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
+            button()
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .islandCard()
     }
 }
 
-/// One history entry: click copies it back; hover shows pin / delete.
+/// Search and pause, in the island's header while the Clipboard is open.
+struct ClipboardHeaderButtons: View {
+    @ObservedObject var model: IslandModel
+    @ObservedObject private var settings = AppSettings.shared
+
+    var body: some View {
+        IconButton(systemName: "magnifyingglass", size: 12) { model.openClipboardSearch() }
+            .foregroundStyle(.white.opacity(0.6))
+            .help("Поиск в истории")
+            .accessibilityLabel("Поиск в истории буфера")
+        IconButton(systemName: settings.clipboardPaused ? "play.fill" : "pause.fill", size: 11) { settings.clipboardPaused.toggle() }
+            .foregroundStyle(settings.clipboardPaused ? IslandColor.yellow : .white.opacity(0.6))
+            .help(settings.clipboardPaused ? "Продолжить запись" : "Приостановить запись")
+            .accessibilityLabel(settings.clipboardPaused ? "Продолжить запись буфера" : "Приостановить запись буфера")
+    }
+}
+
+/// One history entry, drawn by what it is. A click copies it back.
 struct ClipCard: View {
     @ObservedObject var history: ClipboardHistory
     let item: ClipItem
-    var width: CGFloat = 148
-    @State private var hover = false
+    /// Five fit in the open island.
+    var width: CGFloat = (IslandModel.expandedWidth - 2 * IslandModel.cardInset - 40) / 5
     @State private var copied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                Image(systemName: item.kind == .link ? "link" : "text.alignleft")
-                if item.pinned { Image(systemName: "pin.fill").foregroundStyle(.orange) }
-                Text(item.sourceApp ?? "").lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .font(.system(size: 9.5))
-            .foregroundStyle(.white.opacity(0.4))
-            Text(item.text.trimmingCharacters(in: .whitespacesAndNewlines))
-                .font(.system(size: 11))
-                .foregroundStyle(item.kind == .link ? Color(red: 0.55, green: 0.78, blue: 1).opacity(0.8) : .white.opacity(0.85))
-                .lineLimit(3)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            Text(item.copiedAt, style: .relative)
-                .font(.system(size: 9, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.3))
-                .lineLimit(1)
-        }
-        .padding(8)
-        .frame(width: width, height: IslandModel.artworkSize)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(hover ? 0.06 : 0)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.1), lineWidth: 0.5))
-        .overlay {
-            if copied {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black.opacity(0.6))
-                    .overlay(Text("скопировано").font(.system(size: 11)))
-                    .transition(.opacity)
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            if hover && !copied {
-                HStack(spacing: 0) {
-                    small(item.pinned ? "pin.slash" : "pin", help: item.pinned ? "Открепить" : "Закрепить") {
-                        history.store.setPinned(item.id, !item.pinned)
-                    }
-                    small("xmark", help: "Удалить из истории") { history.store.remove(item.id) }
+        let look = ClipLook.of(item)
+        let dark = { if case .color(let hex) = look { return Color(hex: hex).isLight } else { return false } }()
+        Button(action: copy) {
+            VStack(alignment: .leading, spacing: 4) {
+                content(look).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                HStack(spacing: 4) {
+                    if item.pinned { Image(systemName: "pin.fill") }
+                    Text(copied ? "скопировано" : "\(Self.name(look)) · \(AgentHistoryParser.ago(item.copiedAt, now: Date()))").lineLimit(1)
                 }
-                .background(Capsule().fill(.black.opacity(0.7)))
-                .padding(4)
-                .transition(.opacity)
+                .font(.system(size: 11))
+                .opacity(0.65)
             }
+            .foregroundStyle(dark ? Color.black : .white)
+            .padding(14)
+            .frame(width: width, height: IslandModel.cardHeight)
+            .islandCard({ if case .color(let hex) = look { return Color(hex: hex) } else { return IslandColor.card } }())
+            .contentShape(Rectangle())
         }
-        .contentShape(Rectangle())
-        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hover = h } }
-        .onTapGesture { copy() }
+        .buttonStyle(SoftButtonStyle(corner: 22, scale: 1.015))
         .contextMenu {
             Button("Скопировать") { copy() }
             if item.kind == .link, let url = URL(string: item.text) {
@@ -266,11 +227,31 @@ struct ClipCard: View {
             Button("Удалить из истории") { history.store.remove(item.id) }
         }
         .help(String(item.text.prefix(300)))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel((item.kind == .link ? "Ссылка: " : "Текст: ") + item.preview)
+        .accessibilityLabel("\(Self.name(look)): \(item.preview)")
         .accessibilityHint("Скопировать снова")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { copy() }
+    }
+
+    @ViewBuilder private func content(_ look: ClipLook) -> some View {
+        let text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch look {
+        case .text: Text(text.prefix(400)).font(.system(size: 12.5)).lineSpacing(2).lineLimit(6).multilineTextAlignment(.leading)
+        case .code: Text(text.prefix(400)).font(.system(size: 11, design: .monospaced)).lineSpacing(2).lineLimit(7).multilineTextAlignment(.leading)
+        case .color(let hex): Text(hex).font(.system(size: 15, weight: .semibold))
+        case .link(let host, let rest):
+            VStack(alignment: .leading, spacing: 3) {
+                Text(host).font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(rest).font(.system(size: 12)).opacity(0.62).lineLimit(3).multilineTextAlignment(.leading)
+            }
+        }
+    }
+
+    private static func name(_ look: ClipLook) -> String {
+        switch look {
+        case .text: return "Текст"
+        case .code: return "Код"
+        case .link: return "Ссылка"
+        case .color: return "Цвет"
+        }
     }
 
     private func copy() {
@@ -279,15 +260,6 @@ struct ClipCard: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
             withAnimation(.easeOut(duration: 0.2)) { copied = false }
         }
-    }
-
-    private func small(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 9, weight: .bold)).frame(width: 20, height: 18).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(help)
     }
 }
 
@@ -440,7 +412,7 @@ struct ClipboardSearchView: View {
                     .font(.system(size: 12))
                     .lineLimit(2)
                 HStack(spacing: 6) {
-                    if item.pinned { Label("закреплено", systemImage: "pin.fill").foregroundStyle(.orange) }
+                    if item.pinned { Label("закреплено", systemImage: "pin.fill").foregroundStyle(IslandColor.yellow) }
                     if let app = item.sourceApp { Text(app) }
                     Text(item.copiedAt, style: .relative)
                 }

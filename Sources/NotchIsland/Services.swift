@@ -95,6 +95,7 @@ final class MediaService: @unchecked Sendable {
         } else {
             guard let s = NSAppleScript(source: source) else { return (nil, -1) }
             s.compileAndReturnError(nil)
+            if compiled.count > 60 { compiled.removeAll() }   // scripts with a position or an ID inside pile up
             compiled[source] = s
             script = s
         }
@@ -119,8 +120,13 @@ final class MediaService: @unchecked Sendable {
     with timeout of 3 seconds
     tell application "Music"
         if player state is stopped then return {"stopped"}
-        set t to current track
-        return {player state as string, name of t, artist of t, album of t, duration of t, player position, "", (database ID of t) as string, shuffle enabled, sound volume}
+        try
+            set t to current track
+            return {player state as string, name of t, artist of t, album of t, duration of t, player position, "", (database ID of t) as string, shuffle enabled, sound volume}
+        on error number -1728
+            -- A streamed track that isn't in the library: the system knows its title (see BrowserMedia.musicTrack).
+            return {player state as string, "", "", "", 0, player position, "", "", shuffle enabled, sound volume}
+        end try
     end tell
     end timeout
     """
@@ -173,7 +179,7 @@ final class MediaService: @unchecked Sendable {
         }
         guard let d = result, d.numberOfItems >= 1, let state = d.atIndex(1)?.stringValue else { return (nil, .failed) }
         guard state != "stopped", d.numberOfItems >= 7 else { return (nil, .ok) }
-        return (NowPlaying(
+        var np = NowPlaying(
             source: source,
             title: d.atIndex(2)?.stringValue ?? "",
             artist: d.atIndex(3)?.stringValue ?? "",
@@ -189,7 +195,12 @@ final class MediaService: @unchecked Sendable {
             isShuffling: d.numberOfItems >= 9 ? d.atIndex(9)?.booleanValue ?? false : false,
             volume: d.numberOfItems >= 10 ? d.atIndex(10).map { Int($0.int32Value) } : nil,
             fetchedAt: Date()
-        ), .ok)
+        )
+        if source == .music, np.title.isEmpty {
+            guard let track = browser.musicTrack else { return (nil, .ok) }
+            (np.title, np.artist, np.album, np.duration) = (track.title, track.artist, track.album, track.duration)
+        }
+        return (np, .ok)
     }
 
     func send(_ command: MediaCommand, to source: MediaSource) {
@@ -210,24 +221,31 @@ final class MediaService: @unchecked Sendable {
     }
 
     /// Fast, direct read of Spotify's current track (used while skipping through the queue).
-    func currentSpotifyTrack() -> (uri: String?, name: String?) {
-        let d = run("tell application \"Spotify\" to {id of current track, name of current track}")
-        return (d?.atIndex(1)?.stringValue, d?.atIndex(2)?.stringValue)
+    func currentSpotifyTrack() async -> (uri: String?, name: String?) {
+        await withCheckedContinuation { done in
+            queue.async {
+                let d = self.run("""
+                with timeout of 3 seconds
+                tell application "Spotify" to {id of current track, name of current track}
+                end timeout
+                """)
+                done.resume(returning: (d?.atIndex(1)?.stringValue, d?.atIndex(2)?.stringValue))
+            }
+        }
     }
 
     // MARK: Apple Music playlist
 
     /// Tracks of the playlist Music is playing from (call off the main thread; runs on the AppleScript queue).
-    func musicContext(limit: Int = 1000) -> PlaybackContext? {
+    func musicContext() -> PlaybackContext? {
         let source = """
+        with timeout of 10 seconds
         tell application "Music"
             set p to current playlist
-            set total to count of tracks of p
-            if total = 0 then return {name of p, {}, {}, {}, {}}
-            set b to total
-            if b > \(limit) then set b to \(limit)
-            return {name of p, name of tracks 1 thru b of p, artist of tracks 1 thru b of p, duration of tracks 1 thru b of p, database ID of tracks 1 thru b of p}
+            if (count of tracks of p) = 0 then return {name of p, {}, {}, {}, {}}
+            return {name of p, name of tracks of p, artist of tracks of p, duration of tracks of p, database ID of tracks of p}
         end tell
+        end timeout
         """
         guard let d = run(source), d.numberOfItems >= 5,
               let names = d.atIndex(2), let artists = d.atIndex(3),
@@ -250,30 +268,48 @@ final class MediaService: @unchecked Sendable {
         runAsync("tell application \"Music\" to play (first track of current playlist whose database ID is \(id))")
     }
 
-    /// Starts Spotify hidden (no window, no focus change) if it isn't running. False if it isn't installed.
-    func launchSpotifyHidden() async -> Bool {
-        if MediaSource.spotify.isRunning { return true }
-        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: MediaSource.spotify.bundleID) else { return false }
-        let config = NSWorkspace.OpenConfiguration()
-        config.activates = false
-        config.hides = true
-        _ = try? await NSWorkspace.shared.openApplication(at: app, configuration: config)
-        for _ in 0..<40 where !MediaSource.spotify.isRunning { try? await Task.sleep(for: .milliseconds(200)) }
-        try? await Task.sleep(for: .seconds(2))   // until it's ready for commands and shows up as a device
-        return MediaSource.spotify.isRunning
+    /// Small cover of a track in the playing playlist (Music keeps covers itself and gives no links to them).
+    func musicCover(uri: String) async -> NSImage? {
+        guard let id = Int(uri.dropFirst("music:".count)) else { return nil }
+        return await withCheckedContinuation { cont in
+            queue.async {
+                if let known = self.covers.value(for: id) { return cont.resume(returning: known) }
+                let data = self.execute("""
+                with timeout of 3 seconds
+                tell application "Music" to return raw data of artwork 1 of (first track of current playlist whose database ID is \(id))
+                end timeout
+                """).result?.data
+                let image = data.flatMap(Self.thumbnail)
+                if let image { self.covers.set(image, for: id) }
+                cont.resume(returning: image)
+            }
+        }
+    }
+    private var covers = LRUCache<Int, NSImage>(capacity: 300)   // only on `queue`
+
+    private static func thumbnail(_ data: Data) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 96,
+              ] as CFDictionary) else { return nil }
+        return NSImage(cgImage: image, size: .zero)
     }
 
-    /// Starts a Spotify URI (track, album, artist or playlist) through AppleScript — works without
-    /// Premium, but Spotify opens that page and jumps to the front (the caller hides it again).
-    /// `context`: play `uri` (a track) inside this playlist/album/Liked Songs, so it continues from there.
-    func playSpotifyScript(uri: String, context: String? = nil) async -> Bool {
-        let pattern = #"^spotify:[a-z]+(:[A-Za-z0-9._-]+)+$"#
-        guard uri.range(of: pattern, options: .regularExpression) != nil,
-              context.map({ $0.range(of: pattern, options: .regularExpression) != nil }) ?? true,
-              await launchSpotifyHidden() else { return false }
-        return await withCheckedContinuation { cont in
-            let inContext = context.map { " in context \"\($0)\"" } ?? ""
-            queue.async { cont.resume(returning: self.execute("tell application \"Spotify\" to play track \"\(uri)\"\(inContext)").error == nil) }
+    /// Apple Music's heart (a star in newer versions) for the current track.
+    func musicLiked() async -> Bool? {
+        await withCheckedContinuation { cont in
+            queue.async { cont.resume(returning: self.execute("tell application \"Music\" to return favorited of current track").result?.booleanValue) }
+        }
+    }
+
+    /// False if Music refused (a streamed track that isn't in the library).
+    func setMusicLiked(_ on: Bool) async -> Bool {
+        await withCheckedContinuation { cont in
+            queue.async {
+                let error = self.execute("tell application \"Music\" to set favorited of current track to \(on)").error
+                if let error { debugLog("like failed in Music: \(error)") }
+                cont.resume(returning: error == nil)
+            }
         }
     }
 
@@ -342,15 +378,30 @@ final class MediaService: @unchecked Sendable {
                 DispatchQueue.main.async { completion(image) }
             }.resume()
         case .music:
-            queue.async {
-                let d = self.run("""
-                tell application "Music"
-                    if (count of artworks of current track) > 0 then return raw data of artwork 1 of current track
-                end tell
-                """)
-                let image = d.flatMap { NSImage(data: $0.data) }
-                DispatchQueue.main.async { completion(image) }
+            loadMusicArtwork(title: np.title, attempts: 4, completion)
+        }
+    }
+
+    /// A streamed track's cover arrives a moment after the track itself: ask Music, then the system, then again.
+    private func loadMusicArtwork(title: String, attempts: Int, _ completion: @escaping @Sendable (NSImage?) -> Void) {
+        queue.async {
+            let d = self.run("""
+            with timeout of 3 seconds
+            tell application "Music" to return {name of current track, raw data of artwork 1 of current track}
+            end timeout
+            """)
+            var image: NSImage?
+            if let d, d.atIndex(1)?.stringValue == title { image = d.atIndex(2).flatMap { NSImage(data: $0.data) } }
+            if image == nil, let track = self.browser.musicTrack, track.title == title {
+                image = self.browser.artwork(for: track.artworkID)
             }
+            if image == nil, attempts > 1 {
+                self.queue.asyncAfter(deadline: .now() + 1) {
+                    self.loadMusicArtwork(title: title, attempts: attempts - 1, completion)
+                }
+                return
+            }
+            DispatchQueue.main.async { completion(image) }
         }
     }
 }

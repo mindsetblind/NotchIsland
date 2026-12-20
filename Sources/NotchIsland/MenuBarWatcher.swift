@@ -1,9 +1,10 @@
 import AppKit
 import ApplicationServices
+import NotchIslandCore
 
 /// Watches the active app's menu bar: when its menus run under the island's ears (Xcode, Photoshop,
-/// IDEs…), the island gives the menu bar back and shrinks to the notch until you switch to an app
-/// with a shorter menu. Reads only the positions of the menu titles (Accessibility permission);
+/// IDEs…), the island shrinks on the left or moves to the right of the notch until you switch to an
+/// app with a shorter menu. Reads only the positions of the menu titles (Accessibility permission);
 /// without it, a short list of apps known for long menus is used instead.
 @MainActor
 final class MenuBarWatcher {
@@ -23,16 +24,13 @@ final class MenuBarWatcher {
 
     /// Island geometry, from the app delegate: screen midX and notch width (AX and Cocoa share x).
     var geometry: () -> (midX: CGFloat, notchWidth: CGFloat)? = { nil }
-    /// Free room in the menu bar left and right of the notch (points; .infinity = nothing there).
-    struct Room: Equatable {
-        var left: CGFloat = .infinity
-        var right: CGFloat = .infinity
-        static let none = Room(left: 0, right: 0)
-    }
-    var onChange: ((Room) -> Void)?
+    var onChange: ((CGFloat) -> Void)?
 
-    private(set) var room = Room()
+    /// Free room in the menu bar left of the notch (points; .infinity = no menus there).
+    private(set) var room = CGFloat.infinity
     private var timer: Timer?
+    private var asking = false
+    private var askAgain = false
     private var observer: Any?
 
     var hasAccess: Bool { AXIsProcessTrusted() }
@@ -61,47 +59,66 @@ final class MenuBarWatcher {
 
     func check() {
         guard AppSettings.shared.freeMenuBar, let app = NSWorkspace.shared.frontmostApplication,
-              app.bundleIdentifier != Bundle.main.bundleIdentifier else { return set(Room()) }
-        if hasAccess, let geometry = geometry() {
-            set(Self.room(pid: app.processIdentifier, midX: geometry.midX, notchWidth: geometry.notchWidth) ?? Room())
-        } else {
-            set(Self.knownLongMenus.contains(app.bundleIdentifier ?? "") ? .none : Room())
+              app.bundleIdentifier != Bundle.main.bundleIdentifier else { return set(.infinity) }
+        guard hasAccess, geometry() != nil else {
+            return set(Self.knownLongMenus.contains(app.bundleIdentifier ?? "") ? 0 : .infinity)
+        }
+        ask(app.processIdentifier)
+    }
+
+    /// The app answers when it likes, so the question never runs on the main thread.
+    private func ask(_ pid: pid_t) {
+        guard !asking else { askAgain = true; return }
+        asking = true
+        Task {
+            let titles = await Task.detached(priority: .userInitiated) { Self.menuTitles(pid: pid) }.value
+            asking = false
+            if askAgain {
+                askAgain = false
+                return check()
+            }
+            // No answer: keep what was known. Switched off or away meanwhile: the next check decides.
+            guard let titles, let geometry = geometry(), AppSettings.shared.freeMenuBar,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+            let half = geometry.notchWidth / 2
+            set(MenuRoom.left(of: (geometry.midX - half)...(geometry.midX + half), titles: titles))
         }
     }
 
-    private func set(_ value: Room) {
+    private func set(_ value: CGFloat) {
         guard value != room else { return }
         room = value
-        func f(_ v: CGFloat) -> String { v.isInfinite ? "∞" : "\(Int(v))" }
-        debugLog("menu bar: \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?") room left \(f(value.left)) right \(f(value.right))\(hasAccess ? "" : " (no AX, list)")")
+        debugLog("menu bar: \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?") room left \(value.isInfinite ? "∞" : "\(Int(value))")\(hasAccess ? "" : " (no AX, list)")")
         onChange?(value)
     }
 
-    /// Distance from each edge of the notch to the nearest menu title of the app.
-    static func room(pid: pid_t, midX: CGFloat, notchWidth: CGFloat) -> Room? {
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.25)
-        var menuBar: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXMenuBarAttribute as CFString, &menuBar) == .success,
-              let bar = menuBar, CFGetTypeID(bar) == AXUIElementGetTypeID() else { return nil }
-        var children: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(bar as! AXUIElement, kAXChildrenAttribute as CFString, &children) == .success,
-              let items = children as? [AXUIElement] else { return nil }
-        let notchLeft = midX - notchWidth / 2, notchRight = midX + notchWidth / 2
-        var room = Room()
-        for item in items {
-            var pos: CFTypeRef?, size: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(item, kAXPositionAttribute as CFString, &pos) == .success,
-                  AXUIElementCopyAttributeValue(item, kAXSizeAttribute as CFString, &size) == .success else { continue }
-            var p = CGPoint.zero, s = CGSize.zero
-            AXValueGetValue(pos as! AXValue, .cgPoint, &p)
-            AXValueGetValue(size as! AXValue, .cgSize, &s)
-            guard s.width > 0 else { continue }
-            let right = p.x + s.width
-            if right <= notchLeft { room.left = min(room.left, notchLeft - right) }
-            else if p.x >= notchRight { room.right = min(room.right, p.x - notchRight) }
-            else { return .none }   // a title under the notch itself
+    /// Frames of the app's menu titles; nil when the app doesn't answer (frozen). Off the main thread only:
+    /// every request waits for the other app.
+    private nonisolated static func menuTitles(pid: pid_t) -> [CGRect]? {
+        // Set on the system-wide element it covers every element of this process, not just the app's own.
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.25)
+        func value(_ element: AXUIElement, _ attribute: String) throws -> CFTypeRef? {
+            var result: CFTypeRef?
+            switch AXUIElementCopyAttributeValue(element, attribute as CFString, &result) {
+            case .success: return result
+            case .cannotComplete: throw CancellationError()   // no answer: don't wait for every title in turn
+            default: return nil
+            }
         }
-        return room
+        do {
+            guard let bar = try value(AXUIElementCreateApplication(pid), kAXMenuBarAttribute),
+                  CFGetTypeID(bar) == AXUIElementGetTypeID(),
+                  let items = try value(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement] else { return [] }
+            return try items.compactMap { item in
+                guard let pos = try value(item, kAXPositionAttribute), let size = try value(item, kAXSizeAttribute),
+                      CFGetTypeID(pos) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+                var frame = CGRect.zero
+                AXValueGetValue(pos as! AXValue, .cgPoint, &frame.origin)
+                AXValueGetValue(size as! AXValue, .cgSize, &frame.size)
+                return frame
+            }
+        } catch {
+            return nil
+        }
     }
 }

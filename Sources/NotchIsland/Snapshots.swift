@@ -45,6 +45,16 @@ enum Snapshots {
             frame.cacheDisplay(in: frame.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("settings-\(pane.rawValue).png"))
         }
+        for page in 0..<3 {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: IntroView(model: model, page: page) {}))
+            w.setContentSize(IntroView.size)
+            w.orderFrontRegardless()
+            pump(1.5)
+            guard let view = w.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("intro-\(page).png"))
+            w.orderOut(nil)
+        }
     }
 
     private static func render(to dir: URL) {
@@ -56,9 +66,6 @@ enum Snapshots {
         model.fillForSnapshots(
             shelf: ["README.md", "Package.swift", "build.sh", "Sources/SpotifyWeb.swift", "Info.plist",
                     "очень длинное название файла для проверки.pdf"].map { project.appendingPathComponent($0) },
-            apps: ["/System/Applications/Calendar.app", "/System/Applications/Notes.app", "/Applications/Safari.app",
-                   "/System/Applications/Music.app", "/System/Applications/System Settings.app",
-                   "/System/Applications/Utilities/Terminal.app"].map { URL(fileURLWithPath: $0) },
             colors: ["#3A7BD5", "#FF6B54", "#2ECC71", "#F1C40F", "#9B59B6", "#FFFFFF"])
 
         func save<V: View>(_ name: String, _ size: CGSize, _ view: V) {
@@ -91,6 +98,7 @@ enum Snapshots {
         save("desk-widget", DeskWidgetController.size, DeskWidgetView(model: model, state: DeskWidgetState()))
 
         model.claude.fillForSnapshots()
+        AgentHistoryStore.shared.fillForSnapshots()
         Snapshots.fillDeveloperSample(model.developer.tracker)
         let now = Date()
         model.clipboard.store.showSample([
@@ -149,11 +157,6 @@ enum Snapshots {
             peek("copied", .notice, NoticeView(model: model, notice: Notice(
                 symbol: "doc.on.clipboard", tint: .green, title: "Скопировано", detail: "https://github.com/mindsetblind")))
             peek("color", .color, ColorPeekView(model: model, hex: "#3A7BD5"))
-            peek("pomodoro done", .pomodoroPeek, PomodoroPeekView(model: model, peek:
-                PomodoroPeek(title: "Фокус завершён", subtitle: "перерыв 15 мин", phase: .longBreak)))
-            peek("break done", .pomodoroPeek, PomodoroPeekView(model: model, peek:
-                PomodoroPeek(title: "Перерыв окончен", subtitle: "пора за работу", phase: .focus)))
-            peek("pomodoro", .pomodoro, PomodoroCompactView(model: model, pomodoro: model.pomodoro))
             peek("airpods", .device, DevicePeekView(model: model, event:
                 DeviceEvent(name: "AirPods Pro", symbol: "airpodspro", connected: true, battery: 85, detail: "L 85% · R 90%")))
             peek("keyboard", .device, DevicePeekView(model: model, event:
@@ -174,11 +177,6 @@ enum Snapshots {
         }
         save("peek-charging", ears(.charging), ChargingPeekView(model: model))
         save("peek-color", ears(.color), ColorPeekView(model: model, hex: "#3A7BD5"))
-        save("peek-pomodoro", ears(.pomodoroPeek), PomodoroPeekView(model: model, peek:
-            PomodoroPeek(title: "Фокус завершён", subtitle: "перерыв 15 мин", phase: .longBreak)))
-        save("peek-pomodoro-2", ears(.pomodoroPeek), PomodoroPeekView(model: model, peek:
-            PomodoroPeek(title: "Перерыв окончен", subtitle: "пора за работу", phase: .focus)))
-        save("compact-pomodoro", ears(.pomodoro), PomodoroCompactView(model: model, pomodoro: model.pomodoro))
         let devices = [
             DeviceEvent(name: "AirPods Pro", symbol: "airpodspro", connected: true, battery: 85, detail: "L 85% · R 90%"),
             DeviceEvent(name: "Magic Keyboard с Touch ID", symbol: "keyboard", connected: true),
@@ -364,7 +362,7 @@ enum CheckCapture {
         window.orderFrontRegardless()
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         let mark: AnyView = args.contains("--attention")
-            ? AnyView(AnimatedAttention(size: 64)) : AnyView(AnimatedCheckmark(size: 64))
+            ? AnyView(EyesView(mood: .attention).frame(width: 64, height: 64)) : AnyView(AnimatedCheckmark(size: 64))
         let host = NSHostingView(rootView: mark.frame(width: 90, height: 90).background(Color.black))
         host.frame = NSRect(origin: .zero, size: size)
         window.contentView = host
@@ -478,36 +476,143 @@ enum TabsCapture {
 
         let model = IslandModel()
         model.notchSize = CGSize(width: 185, height: 32)
-        model.claude.fillForSnapshots()
-        Snapshots.fillDeveloperSample(model.developer.tracker)
-        let size = model.size(for: .expanded)
+        let cover = args.firstIndex(of: "--cover").flatMap { $0 + 1 < args.count ? NSImage(contentsOfFile: args[$0 + 1]) : nil }
+        let np = NowPlaying(source: .spotify, title: "Название трека", artist: "Исполнитель", album: "Альбом", duration: 215, position: 84,
+                            isPlaying: true, volume: 60, fetchedAt: Date())
+        let now = Date()
+        model.clipboard.store.showSample([
+            ClipItem(text: "https://github.com/apple/swift/pulls", kind: .link, copiedAt: now.addingTimeInterval(-40)),
+            ClipItem(text: "swift build -c release && ./build.sh --install", kind: .text, copiedAt: now.addingTimeInterval(-300), pinned: true),
+            ClipItem(text: "Очень длинный абзац текста, скопированный из заметок, чтобы проверить перенос строк и обрезку в карточке истории буфера обмена.", kind: .text, copiedAt: now.addingTimeInterval(-3600)),
+            ClipItem(text: "#3A7BD5", kind: .text, copiedAt: now.addingTimeInterval(-7200)),
+        ])
+
+        let size = CGSize(width: 900, height: 340)
         let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: size.width, height: size.height),
                               styleMask: .borderless, backing: .buffered, defer: false)
-        let host = NSHostingView(rootView: ExpandedView(model: model)
-            .frame(width: size.width, height: size.height, alignment: .top)
-            .background(Color.black).foregroundStyle(.white).environment(\.colorScheme, .dark))
+        var host: NSView = NSHostingView(rootView: IslandView(model: model).frame(width: size.width, height: size.height, alignment: .top)
+            .background(Color(white: 0.5)))
         host.frame = NSRect(origin: .zero, size: size)
         window.contentView = host
         window.orderFrontRegardless()
         func pump(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
-
-        for tab in IslandTab.allCases {
-            model.selectTab(tab)
-            pump(0.8)
-            guard let layer = host.layer else { continue }
+        func shot(_ name: String) {
+            pump(1.2)
+            guard let layer = host.layer else { return }
             let scale: CGFloat = 2
             guard let ctx = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
                                       bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
             ctx.scaleBy(x: scale, y: scale)
             if host.isFlipped { ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1) }
-            layer.render(in: ctx)
+            (layer.presentation() ?? layer).render(in: ctx)
             if let image = ctx.makeImage(),
                let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
-                try? png.write(to: dir.appendingPathComponent("tab-\(tab.rawValue).png"))
+                try? png.write(to: dir.appendingPathComponent(name + ".png"))
             }
         }
+
+        // Collapsed.
+        model.fillMusicForSnapshots(np, cover: cover, liked: true)
+        shot("small-music")
+        model.setHoverHint(true)
+        shot("small-music-hover")
+        model.setHoverHint(false)
+        model.claude.fillForSnapshots()
+        model.claude.dismissPermissionsForSnapshots()
+        shot("small-music-agent")
+        for (name, room) in [("tight", CGFloat(43)), ("long", 0)] {
+            model.setMenuRoom(room)
+            shot("menu-\(name)-music")
+        }
+        model.setMenuRoom(.infinity)
+        model.fillMusicForSnapshots(nil, cover: nil)
+        shot("small-agent-waits")
+        model.claude.fillForSnapshots(waiting: false)
+        model.claude.dismissPermissionsForSnapshots()
+        shot("small-agent")
+        model.claude.fillForSnapshots(waiting: false, agent: .codex)
+        model.claude.dismissPermissionsForSnapshots()
+        shot("small-codex")
+        // Both at work: they take turns.
+        model.claude.fillForSnapshots(waiting: false, both: true)
+        model.claude.dismissPermissionsForSnapshots()
+        shot("small-both-1")
+        pump(2.7)
+        shot("small-both-2")
+        model.post(.device, "x", .device(DeviceEvent(name: "AirPods Pro", symbol: "airpodspro", connected: true, battery: 85, detail: nil)), duration: 3)
+        shot("small-device")
+        pump(2.5)
+
+        // Open.
+        model.setHovering(true)
+        AgentHistoryStore.shared.fillForSnapshots()
+        model.selectTab(.music)
+        shot("home-agents")
+        model.claude.clearForSnapshots()
+        shot("home-quiet")
+        model.fillMusicForSnapshots(np, cover: cover, liked: true)
+        shot("home-music")
+        var shuffled = np
+        shuffled.isShuffling = true
+        model.fillMusicForSnapshots(shuffled, cover: cover, liked: true)
+        shot("home-music-on")
+        model.fillMusicForSnapshots(np, cover: cover, liked: true)
+        Snapshots.fillDeveloperSample(model.developer.tracker)
+        for tab in IslandTab.allCases where tab != .music {
+            model.selectTab(tab)
+            AgentHistoryStore.shared.fillForSnapshots()
+            shot("tab-\(tab.rawValue)")
+        }
+        // The shelf with files (the first one as if under the pointer), then both sizes of the floating player.
+        if let i = args.firstIndex(of: "--cover"), i + 1 < args.count {
+            let picture = URL(fileURLWithPath: args[i + 1])
+            model.fillForSnapshots(shelf: [picture, URL(fileURLWithPath: "/usr/share/dict/README"), URL(fileURLWithPath: "/System/Applications/Notes.app")],
+                                   colors: model.colorHistory)
+            model.selectTab(.shelf)
+            shot("shelf-files")
+            let players = HStack(alignment: .top, spacing: 20) {
+                FloatingPlayerView(model: model, size: .mini).frame(width: 340, height: 68)
+                FloatingPlayerView(model: model, size: .cover).frame(width: 320, height: 320)
+                VStack {
+                    ShelfItem(model: model, url: picture, hover: true).frame(width: 138, height: IslandModel.cardHeight).environment(\.colorScheme, .dark)
+                    ShelfItem(model: model, url: picture, hover: true, choosing: true).frame(width: 138, height: IslandModel.cardHeight).environment(\.colorScheme, .dark)
+                }
+            }
+            window.contentView = NSHostingView(rootView: IslandView(model: model).frame(width: 0, height: 0).hidden()
+                .overlay(alignment: .topLeading) { players.fixedSize() }
+                .frame(width: size.width, height: size.height, alignment: .topLeading).background(Color(white: 0.5)))
+            host = window.contentView!
+            shot("floating")
+        }
+        UserDefaults.standard.set(savedTab, forKey: "selectedTab")
         exit(0)
+    }
+}
+
+/// Debug aid: `NotchIsland --convert-all <dir>` turns every file there into every format it offers and quits.
+@MainActor
+enum ConvertCheck {
+    static func runIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--convert-all"), i + 1 < args.count else { return }
+        let dir = URL(fileURLWithPath: args[i + 1])
+        _ = NSApplication.shared
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        var log = ""
+        Task {
+            for file in files.sorted(by: { $0.path < $1.path }) {
+                for format in ConvertFormat.available(extension: file.pathExtension) {
+                    let start = Date()
+                    var line = "\(file.lastPathComponent) → \(format.rawValue): "
+                    do { line += try await ShelfConverter.convert(file, to: format).lastPathComponent } catch { line += "ERROR \(error)" }
+                    log += line + String(format: "  %.1f s\n", Date().timeIntervalSince(start))
+                }
+            }
+            try? log.write(to: dir.appendingPathComponent("log.out"), atomically: true, encoding: .utf8)
+            exit(0)
+        }
+        RunLoop.main.run()
     }
 }
 
@@ -522,7 +627,7 @@ enum GazeBenchmark {
         NSApp.setActivationPolicy(.accessory)
         let model = IslandModel()
         model.notchSize = CGSize(width: 185, height: 32)
-        let size = NSSize(width: 760, height: 200)
+        let size = NSSize(width: 900, height: 200)
         let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: size.width, height: size.height),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: IslandView(model: model))
@@ -557,7 +662,7 @@ enum StatesBenchmark {
         NSApp.setActivationPolicy(.accessory)
         let model = IslandModel()
         model.notchSize = CGSize(width: 185, height: 32)
-        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 760, height: 200),
+        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 900, height: 200),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: IslandView(model: model))
         window.orderFrontRegardless()
@@ -575,7 +680,7 @@ enum StatesBenchmark {
         }
         pump(1.5)
         if CommandLine.arguments.contains("--churn") {
-            window.setContentSize(NSSize(width: 760, height: 640))
+            window.setContentSize(NSSize(width: 900, height: 640))
             model.refreshMediaNow()
             pump(1)
             print("churning, pid \(getpid())")
@@ -597,7 +702,7 @@ enum StatesBenchmark {
             exit(0)
         }
         if CommandLine.arguments.contains("--real") {
-            window.setContentSize(NSSize(width: 760, height: 640))
+            window.setContentSize(NSSize(width: 900, height: 640))
             model.refreshMediaNow()
             pump(1)
             measure("music playing (compact)") {}
@@ -653,114 +758,29 @@ enum StatesBenchmark {
         }
         model.activities.dismissAll(.developer)
         measure("  idle after notice") {}
-        measure("pomodoro running") { model.pomodoro.start() }
-        model.pomodoro.reset()
         measure("back to idle") {}
         exit(0)
     }
 }
 
-/// Debug aid: `NotchIsland --capture-pet-panel <dir>` renders the pet's file assistant panel in each
-/// state (sample plans, no Claude call) and saves one PNG per state.
+/// Debug aid: `NotchIsland --bench-glow [--still]` shows the collapsed island with a playing track for 40 s,
+/// so the cost of the drifting colour can be read from `top` (this process and WindowServer).
 @MainActor
-enum PetPanelCapture {
+enum GlowBenchmark {
     static func runIfRequested() {
         let args = CommandLine.arguments
-        guard let i = args.firstIndex(of: "--capture-pet-panel"), i + 1 < args.count else { return }
-        let dir = URL(fileURLWithPath: args[i + 1])
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        guard args.contains("--bench-glow") else { return }
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
-
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let desk = home + "/Desktop"
-        let assistant = PetAssistant.shared
-        let state = PetPanelState()
-        state.notch = CGSize(width: 185, height: 32)
-        state.shown = true
-        let context = PetContext(folder: URL(fileURLWithPath: desk),
-                                 files: [URL(fileURLWithPath: desk + "/Снимок экрана 1.png")])
-        let tidy = PetPlan(reply: "Нашёл 3 скриншота на рабочем столе — сложу их в новую папку «Скриншоты».", actions: [
-            PetAction(.mkdir, desk + "/Скриншоты"),
-            PetAction(.move, desk + "/Снимок экрана 1.png", to: desk + "/Скриншоты/Снимок экрана 1.png"),
-            PetAction(.move, desk + "/Снимок экрана 2.png", to: desk + "/Скриншоты/Снимок экрана 2.png"),
-            PetAction(.move, desk + "/черновик.txt", to: desk + "/план отпуска.txt"),
-            PetAction(.trash, desk + "/старый архив.zip"),
-        ])
-        let found = PetPlan(reply: "Вот что похоже на договор аренды:", files: [
-            home + "/Documents/Договор аренды 2026.pdf", home + "/Downloads/dogovor_arendy_scan.pdf",
-        ])
-        let states: [(String, PetAssistant.Phase, String)] = [
-            ("input", .input, ""),
-            ("thinking", .thinking, "разложи скриншоты с рабочего стола"),
-            ("plan", .plan(tidy, issues: []), "разложи скриншоты"),
-            ("plan-issues", .plan(tidy, issues: [PetIssue(index: 4, message: "файла нет")]), "разложи скриншоты"),
-            ("found", .plan(found, issues: []), "где договор аренды"),
-            ("done", .done("Готово: 5 действий", canUndo: true), ""),
-            ("playing", .playing("Weird Fishes/Arpeggi — Radiohead"), ""),
-            ("login", .notLoggedIn, ""),
-        ]
-        let size = NSSize(width: PetPanelController.contentWidth + 20 + 48, height: 420)
-        let sources = [
-            PetMusicSource(uri: "spotify:user:me:collection", name: "Любимые треки", kind: .liked, subtitle: "Медиатека"),
-            PetMusicSource(uri: "spotify:playlist:1", name: "Для бега", kind: .playlist, subtitle: "Плейлист · вы"),
-            PetMusicSource(uri: "spotify:playlist:2", name: "Deep Focus", kind: .playlist, subtitle: "Плейлист · Spotify"),
-            PetMusicSource(uri: "spotify:playlist:3", name: "Дорога", kind: .playlist, subtitle: "Плейлист · вы"),
-            PetMusicSource(uri: "spotify:album:4", name: "In Rainbows", kind: .album, subtitle: "Альбом · Radiohead"),
-        ]
-        var tagged = PetContext()
-        tagged.music = sources[1]
-        let extra: [(String, PetAssistant.Phase, String)] = [("quick", .input, ""), ("mention", .input, "@д"), ("tagged", .input, "")]
-        for (name, phase, asked) in states + extra {
-            assistant.debugShow(phase, asked: asked, context: name == "input" ? context : name == "tagged" ? tagged : PetContext(),
-                                sources: name == "quick" || name == "mention" || name == "tagged" ? sources : [],
-                                query: name == "mention" ? "что-нибудь бодрое @д" : "")
-            let window = NSWindow(contentRect: NSRect(origin: CGPoint(x: 40, y: 40), size: size),
-                                  styleMask: .borderless, backing: .buffered, defer: false)
-            window.backgroundColor = NSColor(white: 0.55, alpha: 1)
-            let host = NSHostingView(rootView: PetPanelView(assistant: assistant, state: state, close: {}, heightChanged: { _ in }))
-            host.frame = NSRect(origin: .zero, size: size)
-            window.contentView = host
-            window.orderFrontRegardless()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
-            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
-            host.cacheDisplay(in: host.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("pet-\(name).png"))
-            window.orderOut(nil)
-        }
+        let model = IslandModel()
+        model.notchSize = CGSize(width: 185, height: 32)
+        model.fillMusicForSnapshots(NowPlaying(source: .spotify, title: "A", artist: "B", album: "C", duration: 600, position: 1, isPlaying: true,
+                                               fetchedAt: Date()), cover: nil)
+        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 320, height: 60), styleMask: .borderless, backing: .buffered, defer: false)
+        let glow = CoverGlowView(palette: .silver, moving: !args.contains("--still"), opacity: 0.6, notch: model.notchSize)
+        window.contentView = NSHostingView(rootView: glow.frame(width: 289, height: 32).background(.black))
+        window.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(40))
         exit(0)
-    }
-}
-
-/// Debug aid: `NotchIsland --pet-ask "<request>"` runs the pet's Claude brain cold and pre-warmed
-/// and prints both timings and the plan (no files are touched, nothing is played).
-@MainActor
-enum PetAskBench {
-    static func runIfRequested() {
-        let args = CommandLine.arguments
-        guard let i = args.firstIndex(of: "--pet-ask"), i + 1 < args.count else { return }
-        let request = args[i + 1]
-        if let quick = PetQuickIntent.parse(request) { print("quick path: \(quick)") }
-        // `--openai <base url> <model>`: any OpenAI-compatible endpoint instead of Claude Code.
-        let brain: PetBrain
-        if let j = args.firstIndex(of: "--openai"), j + 2 < args.count, let url = URL(string: args[j + 1]) {
-            let model = args[j + 2]
-            brain = OpenAICompatibleBrain(name: "test", baseURL: url, apiKey: { nil }, model: { model })
-        } else {
-            brain = ClaudeCodeBrain()
-        }
-        Task {
-            var t = Date()
-            let cold: PetPlan?
-            do { cold = try await brain.plan(request, context: PetContext()) } catch { print("error:", error); cold = nil }
-            print(String(format: "cold: %.2f s → %@", Date().timeIntervalSince(t), String(describing: cold)))
-            brain.prewarm()
-            try? await Task.sleep(for: .seconds(4))
-            t = Date()
-            let warm = try? await brain.plan(request, context: PetContext())
-            print(String(format: "warm: %.2f s → %@", Date().timeIntervalSince(t), String(describing: warm)))
-            exit(0)
-        }
-        RunLoop.main.run()
     }
 }

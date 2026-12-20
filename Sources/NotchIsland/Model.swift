@@ -10,8 +10,6 @@ enum IslandState: Equatable {
     case charging    // short peek after plugging in power
     case device      // short peek when a Bluetooth device / drive connects or disconnects
     case color       // short peek after picking a color: swatch + copied HEX
-    case pomodoro    // timer running: ring + time around the notch
-    case pomodoroPeek // phase finished
     case expanded    // hover
     case drop        // files are being dragged near the notch → AirDrop target
     case permission  // Claude Code asks for permission: card with Allow / Deny
@@ -21,12 +19,11 @@ enum IslandState: Equatable {
 }
 
 enum IslandTab: String, CaseIterable, Identifiable {
-    case music, apps, shelf, clipboard, agents, tools
+    case music, shelf, clipboard, agents, tools
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .music: return "music.note"
-        case .apps: return "square.grid.2x2.fill"
         case .shelf: return "tray.fill"
         case .clipboard: return "doc.on.clipboard"
         case .agents: return "terminal.fill"
@@ -35,11 +32,10 @@ enum IslandTab: String, CaseIterable, Identifiable {
     }
     var title: String {
         switch self {
-        case .music: return "Музыка"
-        case .apps: return "Приложения"
+        case .music: return "Главная"
         case .shelf: return "Полка"
         case .clipboard: return "Буфер"
-        case .agents: return "Агенты и задачи"
+        case .agents: return "Агенты"
         case .tools: return "Инструменты"
         }
     }
@@ -63,12 +59,6 @@ final class IslandModel: ObservableObject {
         IslandTab(rawValue: UserDefaults.standard.string(forKey: "selectedTab") ?? "") ?? .music
     /// Opened with the keyboard shortcut: stays open until the shortcut, a click outside, or a hover-out.
     private(set) var pinnedOpen = false
-    /// Quick-launch apps shown under the player (persisted).
-    @Published private(set) var apps: [URL] = []
-    @Published private(set) var runningBundleIDs: Set<String> = []
-    @Published private(set) var frontmostBundleID: String?
-    private var appIcons: [URL: NSImage] = [:]
-    private var appBundleIDs: [URL: String] = [:]
     /// A file is being dragged *out* of the shelf: keep the island open until the mouse is released.
     private(set) var dragOutActive = false
     var onDragOutEnded: (() -> Void)?
@@ -79,11 +69,43 @@ final class IslandModel: ObservableObject {
     @Published private(set) var dropNear = false
     @Published private(set) var nowPlaying: NowPlaying? {
         didSet {
-            guard (oldValue?.isPlaying == true) != (nowPlaying?.isPlaying == true) else { return }
-            activities.setLive(ActivityID(.music), .music, active: nowPlaying?.isPlaying == true)
+            let playing = nowPlaying?.isPlaying == true
+            if playing { lastPlayedAt = Date() }
+            lyrics.update(nowPlaying, enabled: settings.showLyrics)
+            if oldValue?.trackKey != nowPlaying?.trackKey { refreshLiked() }
+            guard (oldValue?.isPlaying == true) != playing || (nowPlaying == nil) != (oldValue == nil) else { return }
+            musicRest?.cancel()
+            guard !playing, nowPlaying != nil, oldValue?.isPlaying == true else {
+                return activities.setLive(ActivityID(.music), .music, active: playing)
+            }
+            // Paused: the cover stays by the notch, dimmed, for a little while.
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.nowPlaying?.isPlaying != true else { return }
+                    withAnimation(Self.spring) { self.activities.endLive(ActivityID(.music)) }
+                }
+            }
+            musicRest = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: work)
         }
     }
-    @Published private(set) var artwork: NSImage?
+    private var musicRest: DispatchWorkItem?
+    private(set) var lastPlayedAt: Date?
+    @Published private(set) var artwork: NSImage? {
+        // While the next cover loads the old colours stay, so one flows into the other.
+        didSet { if let artwork, artwork !== oldValue { coverPalette = CoverPalette(image: artwork) } }
+    }
+    @Published private(set) var coverPalette = CoverPalette.silver
+    let lyrics = LyricsService()
+    private var lyricsObserver: Any?
+    /// Is the current track in the user's favourites? nil = unknown (or a video).
+    @Published private(set) var liked: Bool?
+    /// Screen locked / Low Power Mode: nothing around the notch moves.
+    @Published private(set) var screenLocked = false
+    @Published private(set) var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    /// Whose sessions the Agents tab lists (nil = everybody's).
+    @Published var agentFilter: CodingAgent?
+    private var historyObserver: Any?
     @Published private(set) var battery = Battery.read()
 
     // Spotify playlist panel
@@ -96,7 +118,6 @@ final class IslandModel: ObservableObject {
     let spotify = SpotifyWeb()
 
     let media = MediaService()
-    let pomodoro = Pomodoro()
     let claude = ClaudeMonitor()
     let clipboard = ClipboardHistory()
     let developer = DeveloperMonitor()
@@ -104,7 +125,6 @@ final class IslandModel: ObservableObject {
     /// Screen rectangle of the collapsed island (set by the app delegate), to place popovers under it.
     var islandScreenRect: (() -> CGRect?)?
     private var claudeObserver: Any?
-    private var pomodoroObserver: Any?
     private var speakerObserver: Any?
     private var settingsObserver: Any?
     let settings = AppSettings.shared
@@ -142,17 +162,7 @@ final class IslandModel: ObservableObject {
         // An older login without playback-control permission must be redone once.
         spotifyLoggedIn = spotify.isLoggedIn && !spotify.needsReauth
         spotifyHasClientID = spotify.clientID != nil
-        // Island state depends on the timer, so re-render whenever it changes.
         speakerObserver = SpeakerLink.shared.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
-        pomodoroObserver = pomodoro.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
-        petAssistantObserver = petAssistant.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
-        petAssistant.music = PetMusicPlayer(
-            search: { [weak self] music in try await self?.petPlay(music) ?? "" },
-            sources: { [weak self] in await self?.petMusicSources() ?? [] },
-            tracks: { [weak self] source in try await self?.spotify.tracks(of: source) ?? [] },
-            play: { [weak self] source, track in try await self?.petPlay(source, track: track) ?? "" },
-            quickPlay: { [weak self] name, type in try await self?.petQuickPlay(name, type: type) },
-            control: { [weak self] command in self?.petControl(command) ?? "" })
         // Claude Code sends an event for every tool call; the island itself only cares whether agents
         // work, wait or are done (and about permission cards). Re-render only when that changes —
         // the Agents tab observes the monitor directly for the details.
@@ -169,6 +179,7 @@ final class IslandModel: ObservableObject {
         settingsObserver = settings.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.lyrics.update(self.nowPlaying, enabled: self.settings.showLyrics)
                 withAnimation(Self.spring) {
                     self.applyActivitySettings()
                     self.objectWillChange.send()
@@ -176,6 +187,16 @@ final class IslandModel: ObservableObject {
             }
         }
         setUpActivities()
+        lyricsObserver = lyrics.$line.removeDuplicates().map { _ in }
+            .merge(with: lyrics.$status.removeDuplicates().map { _ in }).dropFirst(2).sink { [weak self] _ in
+            // The published value is set right after this: re-render on the next turn.
+            DispatchQueue.main.async { withAnimation(Self.spring) { self?.objectWillChange.send() } }
+        }
+        lyrics.onLoaded = { [weak self] in
+            guard let self else { return }
+            self.lyrics.update(self.nowPlaying, enabled: self.settings.showLyrics)
+        }
+        historyObserver = AgentHistoryStore.shared.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
     }
 
     private struct ClaudeSignature: Equatable {
@@ -189,19 +210,14 @@ final class IslandModel: ObservableObject {
         applyActivitySettings()
         activityObservers = [
             activities.objectWillChange.sink { [weak self] in self?.objectWillChange.send() },
-            pomodoro.$isRunning.removeDuplicates().sink { [weak self] running in
-                self?.activities.setLive(ActivityID(.pomodoro), .pomodoro, active: running)
-            },
             claude.$sessions.combineLatest(claude.$permissions).sink { [weak self] sessions, permissions in
                 let busy = !permissions.isEmpty || sessions.contains { $0.status == .working || $0.status == .waiting }
                 self?.activities.setLive(ActivityID(.agent), .agent, active: busy)
             },
         ]
-        pomodoro.onAnnounce = { [weak self] peek in
-            self?.post(.pomodoro, "phase", .pomodoroPeek(peek), duration: 4)
-        }
         claude.onPeek = { [weak self] peek in
             self?.post(.agent, peek.project, .agentPeek(peek), duration: 3.5)
+            AgentHistoryStore.shared.refresh()
         }
         clipboard.onCopiedBack = { [weak self] item in
             guard let self, !self.isExpanded else { return }
@@ -216,7 +232,6 @@ final class IslandModel: ObservableObject {
         activities.isAllowed = { kind in
             switch kind {
             case .music: return s.showCompactMusic
-            case .pomodoro: return s.showCompactPomodoro
             // Charging and devices have their own switches, checked where the alert is posted;
             // "low battery" is checked there too, so turning it off doesn't silence charging.
             case .battery, .device: return true
@@ -259,10 +274,7 @@ final class IslandModel: ObservableObject {
         if fileDragActive && dropNear { return .drop }
         if !claude.permissions.isEmpty { return .permission }
         if hovering { return .expanded }
-        // Long menu bar: lasting activities (music, timer, agents) step aside; short alerts still show.
-        let base = currentActivity?.state ?? .idle
-        if base != .idle, activities.shownAlert == nil, coversMenu(base) { return .idle }
-        return base
+        return currentActivity?.state ?? .idle
     }
 
     var isExpanded: Bool { hovering }
@@ -271,16 +283,21 @@ final class IslandModel: ObservableObject {
     var islandSize: CGSize {
         var s = size(for: state)
         if hoverHint && state != .expanded {
-            s.width += 22   // sideways only: growing downward would cover full-screen windows
+            s.width += 22
         }
         return s
     }
 
     // Expanded layout metrics, shared with the views so the height always fits the content exactly.
     static let inset: CGFloat = 22          // left/right padding of everything inside
+    static let expandedWidth: CGFloat = 800
+    static let cardInset: CGFloat = 18      // cards of the open island
+    static let cardHeight: CGFloat = 176
+    static let tabBarHeight: CGFloat = 34
+    static let lineHeight: CGFloat = 28     // the text line under the collapsed island
     static let artworkSize: CGFloat = 92
     static let contentTop: CGFloat = 10     // below the header row (its text already sits mid-row)
-    static let contentBottom: CGFloat = 28   // room for the tab icons
+    static let contentBottom: CGFloat = 14
     static let playlistHeight: CGFloat = 230
 
     /// Width of each "ear" when only the pet is shown (it sits in the right one).
@@ -290,23 +307,154 @@ final class IslandModel: ObservableObject {
         switch state {
         case .idle:     return showsPet ? CGSize(width: notchSize.width + Self.petEar, height: notchSize.height)
                                            : notchSize
-        // Collapsed states never go below the menu bar (= notch height), so they can't cover
-        // the top of full-screen windows.
-        case .music:    return CGSize(width: notchSize.width + 2 * 52, height: notchSize.height)
-        case .charging: return CGSize(width: notchSize.width + 2 * 92, height: notchSize.height)
-        case .device:   return CGSize(width: notchSize.width + 2 * 150, height: notchSize.height)
-        case .color:    return CGSize(width: notchSize.width + 2 * 140, height: notchSize.height)
-        case .pomodoro: return CGSize(width: notchSize.width + 2 * (showsPet ? 84 : 58), height: notchSize.height)
-        case .pomodoroPeek: return CGSize(width: notchSize.width + 2 * 160, height: notchSize.height)
+        // Icons and numbers sit beside the notch; words, when there are any, on one line below it.
+        // Lasting states stay as tall as the menu bar (unless lyrics are on), so they don't cover windows.
+        case .music, .agent, .charging, .device, .color, .agentPeek, .notice: return compact(state)
         case .drop:     return CGSize(width: max(540, notchSize.width + 350), height: notchSize.height + 112)
         case .permission: return CGSize(width: max(480, notchSize.width + 290), height: notchSize.height + 118)
-        case .agent:    return CGSize(width: notchSize.width + 2 * 52, height: notchSize.height)
-        case .agentPeek: return CGSize(width: notchSize.width + 2 * 140, height: notchSize.height)
-        case .notice:   return CGSize(width: notchSize.width + 2 * 150, height: notchSize.height)
-        case .expanded: return CGSize(width: max(520, notchSize.width + 330),
-                                     height: notchSize.height + Self.contentTop + Self.artworkSize + Self.contentBottom
+        case .expanded: return CGSize(width: Self.expandedWidth,
+                                     height: notchSize.height + 2 * Self.contentTop + Self.cardHeight + Self.tabBarHeight + Self.contentBottom
                                         + (selectedTab == .music && showPlaylist ? Self.playlistHeight + Self.contentBottom : 0))
         }
+    }
+
+    /// The two sides of a compact state. Lasting ones make room for long menus; short alerts don't bother.
+    func ears(for state: IslandState) -> EarFit {
+        let room = activities.shownAlert == nil ? menuRoom : .infinity
+        switch state {
+        case .idle: return EarFit(left: 0, right: showsPet ? Self.petEar : 0)
+        case .agent where nowPlaying?.isPlaying != true:
+            // Nothing on the left: the pet thinks on the right, next to the clock.
+            return EarFit(left: 0, right: claude.isAnyWaiting ? Self.petEar : showsPet ? 92 : 72)
+        case .music, .agent: return EarFit(ear: 52, minLeft: 38, menuRoom: room)
+        case .notice: return EarFit(ear: 80, minLeft: 46, menuRoom: room)
+        case .charging, .device, .color, .agentPeek: return EarFit(left: 80, right: 80)
+        case .drop, .permission, .expanded: return EarFit(left: 0, right: 0)
+        }
+    }
+
+    private func compact(_ state: IslandState) -> CGSize {
+        let ears = ears(for: state)
+        return CGSize(width: notchSize.width + ears.left + ears.right, height: notchSize.height + (compactLine(state) == nil ? 0 : Self.lineHeight))
+    }
+
+    // MARK: - Collapsed island: the line below the notch, the glow
+
+    struct CompactLine: Equatable {
+        let text: String
+        let color: Color
+    }
+
+    func compactLine(_ state: IslandState) -> CompactLine? {
+        let quiet = Color.white.opacity(0.85)
+        switch (state, currentActivity) {
+        case (.music, _), (.agent, _):
+            // The track's name only under the pointer — with "open on hover" the whole island opens instead.
+            if let np = nowPlaying, np.isPlaying || state == .music {
+                if hoverHint, settings.openMode == .click {
+                    return CompactLine(text: [np.title, np.artist].filter { !$0.isEmpty }.joined(separator: " · "), color: Color(coverPalette.soft))
+                }
+                return lyrics.line.map { CompactLine(text: "♪ " + $0, color: Color(coverPalette.soft)) }
+            }
+            guard hoverHint, let s = claude.leadingSession else { return nil }
+            return CompactLine(text: agentTitle(s.id) ?? s.project, color: quiet)
+        case (.agentPeek, .agentPeek(let peek)?):
+            return CompactLine(text: "\(peek.project) \(peek.text)", color: peek.mood == .attention ? IslandColor.yellow : quiet)
+        case (.device, .device(let e)?):
+            let detail = e.connected ? (e.battery == nil ? e.detail : nil) : "отключено"
+            return CompactLine(text: [e.name, detail].compactMap { $0 }.joined(separator: " · "), color: quiet)
+        case (.color, .color(let hex)?):
+            return CompactLine(text: "\(hex) скопирован", color: quiet)
+        case (.notice, .notice(let n)?):
+            // A build that runs for minutes must not cover windows all that time: its name shows on hover.
+            guard activities.shownAlert != nil || hoverHint else { return nil }
+            return CompactLine(text: n.line, color: quiet)
+        default: return nil
+        }
+    }
+
+    /// The session's name as its app shows it (hooks only know the folder).
+    func agentTitle(_ sessionID: String) -> String? {
+        AgentHistoryStore.shared.sessions.values.joined().first { $0.agentID == sessionID }?.title
+    }
+
+    /// Colour behind the collapsed island.
+    var showsGlow: Bool {
+        settings.coverGlow && nowPlaying != nil && (state == .music || (state == .agent && nowPlaying?.isPlaying == true))
+    }
+    var glowOpacity: Double {
+        (settings.coverGlowBright ? 0.95 : 0.6) * (nowPlaying?.isPlaying == true ? 1 : 0.4)
+    }
+    var glowMoves: Bool {
+        nowPlaying?.isPlaying == true && !screenLocked && !lowPower && !Self.reduceMotion
+            && !(settings.coverGlowSavesBattery && battery.hasBattery && !battery.onAC)
+    }
+
+    private func watchPowerAndLock() {
+        let dnc = DistributedNotificationCenter.default()
+        for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
+            dnc.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.screenLocked = locked }
+            }
+        }
+        NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled }
+        }
+    }
+
+    // MARK: - Home
+
+    /// Music you listen to (or paused a moment ago) takes Home; a track paused long ago doesn't.
+    var homeShowsMusic: Bool {
+        guard let np = nowPlaying else { return false }
+        return np.isPlaying || (lastPlayedAt.map { Date().timeIntervalSince($0) < 10 * 60 } ?? false)
+    }
+
+    // MARK: - Likes
+
+    private func refreshLiked() {
+        liked = nil
+        guard let np = nowPlaying else { return }
+        let key = np.trackKey
+        switch np.source {
+        case .youtube: return
+        case .spotify:
+            guard let uri = np.trackURI, uri.hasPrefix("spotify:track:"), spotifyLoggedIn else { return }
+            Task { @MainActor in
+                let value = try? await spotify.isLiked(uri)
+                if nowPlaying?.trackKey == key { liked = value ?? nil }
+            }
+        case .music:
+            Task { @MainActor in
+                let value = await media.musicLiked()
+                if nowPlaying?.trackKey == key { liked = value }
+            }
+        }
+    }
+
+    func toggleLike() {
+        guard let np = nowPlaying, np.source != .youtube else { return }
+        let on = !(liked ?? false)
+        if np.source == .music {
+            let key = np.trackKey
+            Task { @MainActor in
+                if await !media.setMusicLiked(on), nowPlaying?.trackKey == key { liked = !on }
+            }
+        } else {
+            guard spotifyHasClientID else { return SpotifySettings.askClientID(model: self) }
+            // Saving to the library needs a permission older logins don't have.
+            guard spotify.canLike else { setHovering(false); return spotifyLogin() }
+            guard let uri = np.trackURI, uri.hasPrefix("spotify:track:") else { return }
+            let key = np.trackKey
+            Task { @MainActor in
+                do { try await spotify.setLiked(uri, on) } catch {
+                    debugLog("like failed: \(error.localizedDescription)")
+                    if nowPlaying?.trackKey == key { liked = !on }
+                }
+            }
+        }
+        withAnimation(Self.spring) { liked = on }
+        if on { react(.happy, for: 2.5) }
     }
 
     // MARK: - Pet (always visible right of the notch)
@@ -317,30 +465,20 @@ final class IslandModel: ObservableObject {
     private var reaction: (mood: PetMood, from: Date, until: Date)?
     private var lastPetMood: PetMood?
 
-    /// While the pet is out helping (⌥⇧Space), its spot right of the notch stays empty.
-    var showsPet: Bool { settings.petAlwaysVisible && !petAssistant.isOpen && menuRoom.right >= Self.petEar }
+    var showsPet: Bool { settings.petAlwaysVisible }
 
-    /// Room the active app's menus leave beside the notch (see MenuBarWatcher): what doesn't fit steps aside.
-    @Published private(set) var menuRoom = MenuBarWatcher.Room()
-    func setMenuRoom(_ room: MenuBarWatcher.Room) {
+    /// Room the active app's menus leave left of the notch (see MenuBarWatcher).
+    @Published private(set) var menuRoom = CGFloat.infinity
+    func setMenuRoom(_ room: CGFloat) {
         guard room != menuRoom else { return }
         withAnimation(Self.spring) { menuRoom = room }
     }
 
-    /// A lasting compact state whose ears would cover menu titles.
-    private func coversMenu(_ s: IslandState) -> Bool {
-        let ear = (size(for: s).width - notchSize.width) / 2
-        return ear > min(menuRoom.left, menuRoom.right)
-    }
-
     /// Horizontal offset of the island from the notch centre: at rest the pet only needs the right ear,
-    /// so the island doesn't cover the menu bar left of the notch.
-    var islandShift: CGFloat { state == .idle && showsPet ? Self.petEar / 2 : 0 }
-    let petAssistant = PetAssistant.shared
-    private var petAssistantObserver: Any?
+    /// and a long menu pushes the rest of the island that way too.
+    var islandShift: CGFloat { ears(for: state).shift }
 
     var petMood: PetMood {
-        if let mood = petAssistant.earMood { return mood }
         // Shelf story: mouth open while a file is dragged, chewing when it lands, full cheeks while it sits there.
         if fileDragActive { return .hungry }
         if Date() < munchUntil { return .munching }
@@ -354,6 +492,13 @@ final class IslandModel: ObservableObject {
         if !shelf.isEmpty { return .full }
         if isSleepy { return .sleeping }
         return .idle
+    }
+
+    /// Where music is shown: on pause the pet rests instead of staring.
+    var restingPetMood: PetMood {
+        let mood = petMood
+        guard let np = nowPlaying, !np.isPlaying, mood == .idle || mood == .full else { return mood }
+        return .sleeping
     }
 
     /// Claude Code sessions in progress: satellites around the icosahedron.
@@ -426,15 +571,17 @@ final class IslandModel: ObservableObject {
     }
 
     var topRadius: CGFloat { isLarge ? 14 : 6 }
-    var bottomRadius: CGFloat { isLarge ? 30 : 12 }
+    var bottomRadius: CGFloat {
+        if isLarge { return 34 }
+        return compactLine(state) == nil ? 12 : 18
+    }
 
     func start() {
         claude.start()
         developer.attach(to: self)
         startEventServer()
         loadShelf()
-        loadApps()
-        PetProactive.shared.start(model: self)
+        watchPlayers()
         devices.onEvent = { [weak self] event in self?.showDevicePeek(event) }
         devices.start()
         refreshMedia()
@@ -443,6 +590,14 @@ final class IslandModel: ObservableObject {
         power.onChange = { [weak self] in self?.refreshBattery() }
         power.start()
         startSystemActivities()
+        watchPowerAndLock()
+        AgentHistoryStore.shared.onAlmostOut = { [weak self] agent, limit in
+            guard let self, self.settings.agentLimitAlert else { return }
+            let reset = limit.resetText(now: Date()).map { ", " + $0 } ?? ""
+            self.post(.agent, "limit", .notice(Notice(symbol: "gauge.with.needle", title: "Лимит \(agent.name) \(limit.isOut ? "закончился" : "почти кончился")" + reset,
+                                                      detail: "\(limit.usedPercent)%", tab: .agents, agent: agent)), duration: 5)
+        }
+        AgentHistoryStore.shared.start()
         let mood = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkPetMood() }
         }
@@ -516,6 +671,7 @@ final class IslandModel: ObservableObject {
     private var mediaPollInterval: TimeInterval {
         let playing = nowPlaying?.isPlaying == true
         if isExpanded && selectedTab == .music { return playing ? 1 : 3 }
+        if FloatingPlayer.shared.isOpen { return 3 }
         if playing { return 10 }
         // Player running but paused, or nothing at all: a launch/quit/play arrives as a notification.
         return 30
@@ -531,14 +687,13 @@ final class IslandModel: ObservableObject {
         IslandTab.allCases.filter { $0 != .clipboard || settings.clipboardEnabled }
     }
 
-    /// Like the built-in island: opening shows what's live right now (music, timer, agents);
+    /// Like the built-in island: opening shows what's live right now (music, agents);
     /// with nothing going on, the tab you were on last time.
     private func liveTab() -> IslandTab? {
         if claude.isAnyWaiting { return .agents }
         switch currentActivity?.state {
         case .music: return .music
-        case .pomodoro: return .tools
-        case .agent: return .agents
+        case .agent: return .music   // Home lists the working sessions
         default:
             if case .notice(let n) = currentActivity { return n.tab }   // e.g. a running build → Agents
             return nil
@@ -549,6 +704,7 @@ final class IslandModel: ObservableObject {
         guard value != hovering else { return }
         if value {
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            AgentHistoryStore.shared.refresh()
             if let tab = liveTab() { selectedTab = tab; if tab != .music { showPlaylist = false } }
             if !visibleTabs.contains(selectedTab) { selectedTab = .music }
         }
@@ -572,7 +728,6 @@ final class IslandModel: ObservableObject {
         guard tab != selectedTab else { return }
         switch tab {
         case .music: Usage.track(.tabMusic)
-        case .apps: Usage.track(.tabApps)
         case .shelf: Usage.track(.tabShelf)
         case .clipboard: Usage.track(.tabClipboard)
         case .agents: Usage.track(.tabAgents)
@@ -588,15 +743,6 @@ final class IslandModel: ObservableObject {
     /// Click on the collapsed island. While an alert is shown, open the tab it belongs to
     /// (like tapping a live activity on iPhone); otherwise keep the tab the user left.
     func openFromClick() {
-        // The pet's own offer: open the pet with the request instead of the island.
-        if let alert = activities.shownAlert, case .notice(let n) = alert.payload, let request = n.petRequest {
-            Usage.track(.petOfferAccepted)
-            withAnimation(Self.spring) { activities.dismiss(alert.id) }
-            setHoverHint(false)
-            PetPanelController.shared.open()
-            petAssistant.ask(request)
-            return
-        }
         // A file that just flew in: open it.
         if let alert = activities.shownAlert, case .notice(let n) = alert.payload, let file = n.file {
             withAnimation(Self.spring) { activities.dismiss(alert.id) }
@@ -611,7 +757,6 @@ final class IslandModel: ObservableObject {
 
     private static func tab(for activity: IslandActivity) -> IslandTab? {
         switch activity {
-        case .pomodoroPeek: return .tools
         case .agentPeek: return .agents
         case .color: return .tools
         case .notice(let n): return n.tab
@@ -827,16 +972,18 @@ final class IslandModel: ObservableObject {
             // A cover that failed recently (e.g. the CDN is unreachable) isn't retried on every poll.
             guard artworkFailures.shouldTry(key, now: Date()) else {
                 if artwork != nil { artwork = nil }
+                coverPalette = .silver
                 return
             }
             if artwork != nil { withAnimation(.easeInOut(duration: 0.2)) { artwork = nil } }   // placeholder while loading
             media.loadArtwork(for: np) { [weak self] image in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    if let image { self.artworkCache.set(image, for: key) } else { self.artworkFailures.failed(key, now: Date()) }
+                    if let image { self.artworkCache.set(image, for: key) } else if self.artworkKey == key { self.artworkFailures.failed(key, now: Date()) }
                     // Setting the same value would still publish a change and re-render the island.
                     guard self.artworkKey == key, image != nil || self.artwork != nil else { return }
                     withAnimation(.easeInOut(duration: 0.25)) { self.artwork = image }
+                    if image == nil { self.coverPalette = .silver }
                 }
             }
         }
@@ -894,6 +1041,8 @@ final class IslandModel: ObservableObject {
         return tracks.firstIndex { $0.name.lowercased() == name }
     }
 
+    func musicCover(for track: PlaylistTrack) async -> NSImage? { await media.musicCover(uri: track.uri) }
+
     func togglePlaylist() {
         if !showPlaylist { Usage.track(.playlistOpened) }
         withAnimation(Self.open) { showPlaylist.toggle() }
@@ -948,114 +1097,6 @@ final class IslandModel: ObservableObject {
         }
     }
 
-    /// Pet: "включи …". Finds it through the Web API and starts it in the Spotify app.
-    func petPlay(_ music: PetMusic) async throws -> String {
-        guard spotifyLoggedIn else {
-            // Without a Spotify login there is no search API: at least open Spotify's own search.
-            let q = music.query.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
-            if let url = URL(string: "spotify:search:\(q)") { NSWorkspace.shared.open(url) }
-            return "Открыл поиск в Spotify. Чтобы я включал музыку сам, подключи Spotify в настройках NotchIsland."
-        }
-        guard let hit = try await spotify.search(music.query, type: music.type.rawValue) else {
-            throw PetMusicError("В Spotify ничего не нашлось по «\(music.query)»")
-        }
-        guard await spotifyStart(hit.uri) else {
-            throw PetMusicError("Нашёл «\(hit.title)», но Spotify не начал играть")
-        }
-        try? await Task.sleep(for: .milliseconds(400))
-        refreshMedia()
-        return hit.subtitle.isEmpty ? hit.title : "\(hit.title) — \(hit.subtitle)"
-    }
-
-    /// Starts something in Spotify without bringing it to the front: Web API first (silent, Premium),
-    /// AppleScript as a fallback — after which Spotify is hidden and your app gets focus back.
-    private func spotifyStart(_ uri: String, context: String? = nil) async -> Bool {
-        guard await media.launchSpotifyHidden() else { return false }
-        if spotifyLoggedIn {
-            do {
-                if uri.hasPrefix("spotify:track:") || uri.hasPrefix("spotify:episode:") {
-                    try await spotify.play(trackURI: uri, contextURI: context)
-                } else {
-                    try await spotify.play(contextURI: uri)
-                }
-                return true
-            } catch {
-                debugLog("pet: web play failed (\(error.localizedDescription)) → AppleScript")
-            }
-        }
-        let front = NSWorkspace.shared.frontmostApplication
-        let ok = await media.playSpotifyScript(uri: uri, context: context)
-        if front?.bundleIdentifier != MediaSource.spotify.bundleID {
-            try? await Task.sleep(for: .milliseconds(300))
-            NSRunningApplication.runningApplications(withBundleIdentifier: MediaSource.spotify.bundleID).first?.hide()
-            front?.activate()
-        }
-        return ok
-    }
-
-    /// "включи <name>": a playlist/album of yours with that name, else the best Spotify match.
-    func petQuickPlay(_ name: String, type: PetMusic.Kind?) async throws -> String? {
-        guard spotifyLoggedIn else { return nil }   // no search without a login: let Claude handle it
-        let wanted = SpotifyWeb.normalized(name)
-        if type == nil || type == .playlist || type == .album {
-            let library = await petMusicSources()
-            let match = library.first { SpotifyWeb.normalized($0.name) == wanted }
-                ?? (wanted.count >= 4 ? library.first { SpotifyWeb.normalized($0.name).hasPrefix(wanted) } : nil)
-            if let match { return try await petPlay(match, track: nil) }
-        }
-        let found: SpotifyWeb.SearchHit?
-        if let type { found = try await spotify.search(name, type: type.rawValue) } else { found = try await spotify.searchBest(name) }
-        guard let found, !found.uri.isEmpty else { return nil }
-        guard await spotifyStart(found.uri) else { throw PetMusicError("Нашёл «\(found.title)», но Spotify не начал играть") }
-        try? await Task.sleep(for: .milliseconds(400))
-        refreshMedia()
-        return found.subtitle.isEmpty ? found.title : "\(found.title) — \(found.subtitle)"
-    }
-
-    func petControl(_ command: PetQuickIntent.Media) -> String {
-        let playing = nowPlaying?.isPlaying == true
-        switch command {
-        case .pause:
-            if playing { perform(.playPause) }
-            return "Пауза"
-        case .resume:
-            if !playing { perform(.playPause) }
-            return "Играет дальше"
-        case .next:
-            perform(.next)
-            return "Следующий трек"
-        case .previous:
-            perform(.previous)
-            return "Предыдущий трек"
-        }
-    }
-
-    private var petSourcesCache: (at: Date, sources: [PetMusicSource])?
-
-    /// "@" tags for the pet; the library rarely changes, so it's fetched at most every 5 minutes.
-    func petMusicSources() async -> [PetMusicSource] {
-        guard spotifyLoggedIn else { return [] }
-        if let cache = petSourcesCache, Date().timeIntervalSince(cache.at) < 300 { return cache.sources }
-        do {
-            let sources = try await spotify.librarySources()
-            petSourcesCache = (Date(), sources)
-            debugLog("pet: library liked=\(sources.filter { $0.kind == .liked }.count) playlists=\(sources.filter { $0.kind == .playlist }.count) albums=\(sources.filter { $0.kind == .album }.count)")
-            return sources
-        } catch {
-            debugLog("pet: library failed: \(error.localizedDescription)")
-            return petSourcesCache?.sources ?? []
-        }
-    }
-
-    func petPlay(_ source: PetMusicSource, track: PlaylistTrack?) async throws -> String {
-        let ok = await spotifyStart(track?.uri ?? source.uri, context: track == nil ? nil : source.uri)
-        guard ok else { throw PetMusicError("Spotify не начал играть «\(source.name)»") }
-        try? await Task.sleep(for: .milliseconds(400))
-        refreshMedia()
-        guard let track else { return source.name }
-        return "\(track.name) — \(track.artist) · из «\(source.name)»"
-    }
-
     func play(_ track: PlaylistTrack) {
         Usage.track(.trackChosen)
         guard let list = playlist else { return }
@@ -1095,9 +1136,9 @@ final class IslandModel: ObservableObject {
         skipTask = Task { @MainActor in
             var steps = 0
             while let targetID = skipTargetID, steps < 100 {
+                let now = await media.currentSpotifyTrack()
                 guard let list = playlist,
                       let target = list.tracks.firstIndex(where: { $0.id == targetID }),
-                      case let now = media.currentSpotifyTrack(),
                       let current = Self.index(of: now.uri, name: now.name, in: list.tracks),
                       current != target else { break }
                 let forward = target > current
@@ -1108,11 +1149,11 @@ final class IslandModel: ObservableObject {
                 // Wait until Spotify has actually switched (up to ~0.6 s) before deciding the next step.
                 for _ in 0..<12 {
                     try? await Task.sleep(for: .milliseconds(50))
-                    if media.currentSpotifyTrack().uri != now.uri { break }
+                    if await media.currentSpotifyTrack().uri != now.uri { break }
                 }
             }
             if steps == 0 {
-                let now = media.currentSpotifyTrack()
+                let now = await media.currentSpotifyTrack()
                 debugLog("queue skip: current \(now.uri ?? "-") «\(now.name ?? "")» not found in list")
             }
             debugLog("queue skip done after \(steps) step(s)")
@@ -1129,7 +1170,7 @@ final class IslandModel: ObservableObject {
             guard let self else { return }
             self.spotifyLoggedIn = self.spotify.isLoggedIn && !self.spotify.needsReauth
             self.playlistError = error?.localizedDescription
-            if error == nil { self.loadPlaylist() }
+            if error == nil { self.loadPlaylist(); self.refreshLiked() }
         }
     }
 
@@ -1203,11 +1244,15 @@ final class IslandModel: ObservableObject {
         Self.loadFileURLs(providers) { [weak self] urls in
             guard let self else { return }
             self.setFileDrag(false)
-            let new = urls.filter { !self.shelf.contains($0) }
-            withAnimation(Self.spring) { self.shelf.append(contentsOf: new) }
-            if !new.isEmpty { Usage.track(.shelfAdded); self.selectTab(.shelf); self.munch() }
-            self.saveShelf()
+            self.addToShelf(urls: urls)
         }
+    }
+
+    func addToShelf(urls: [URL]) {
+        let new = urls.filter { !shelf.contains($0) }
+        withAnimation(Self.spring) { shelf.append(contentsOf: new) }
+        if !new.isEmpty { Usage.track(.shelfAdded); selectTab(.shelf); munch() }
+        saveShelf()
     }
 
     func removeFromShelf(_ url: URL) {
@@ -1221,9 +1266,15 @@ final class IslandModel: ObservableObject {
     }
 
     /// Snapshot mode only: fill lists with sample data without touching what's saved.
-    func fillForSnapshots(shelf: [URL], apps: [URL], colors: [String]) {
+    func fillMusicForSnapshots(_ np: NowPlaying?, cover: NSImage?, liked: Bool? = nil) {
+        nowPlaying = np
+        artwork = cover
+        self.liked = liked
+        if np == nil { lastPlayedAt = nil }
+    }
+
+    func fillForSnapshots(shelf: [URL], colors: [String]) {
         self.shelf = shelf
-        self.apps = apps
         self.colorHistory = colors
     }
 
@@ -1254,98 +1305,18 @@ final class IslandModel: ObservableObject {
         }
     }
 
-    // MARK: - App launcher
-
-    private static let appsKey = "launcherApps"
-
-    func addApps() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.application]
-        panel.allowsMultipleSelection = true
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = "Добавить"
-        panel.message = "Выбери приложения для быстрого запуска из острова"
-        // The open island floats above normal windows and would cover the picker: get out of the way.
-        // Not runModal: a modal loop also freezes the island's timers, so it couldn't collapse.
-        setHovering(false)
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
-            MainActor.assumeIsolated {
-                guard let self, response == .OK else { return }
-                let new = panel.urls.filter { !self.apps.contains($0) }
-                withAnimation(Self.spring) { self.apps.append(contentsOf: new) }
-                self.saveApps()
-            }
-        }
-        panel.orderFrontRegardless()
-    }
-
-    func removeApp(_ url: URL) {
-        withAnimation(Self.spring) { apps.removeAll { $0 == url } }
-        saveApps()
-    }
-
-    func moveApp(_ url: URL, by offset: Int) {
-        guard let i = apps.firstIndex(of: url) else { return }
-        let j = min(max(i + offset, 0), apps.count - 1)
-        guard i != j else { return }
-        withAnimation(Self.spring) { apps.swapAt(i, j) }
-        saveApps()
-    }
-
-    func launch(_ url: URL) {
-        Usage.track(.appLaunched)
-        let config = NSWorkspace.OpenConfiguration()
-        config.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: config)
-    }
-
-    func icon(for url: URL) -> NSImage {
-        if let cached = appIcons[url] { return cached }
-        let icon = NSWorkspace.shared.icon(forFile: url.path)
-        appIcons[url] = icon
-        return icon
-    }
-
-    func bundleID(for url: URL) -> String? {
-        if let cached = appBundleIDs[url] { return cached }
-        let id = Bundle(url: url)?.bundleIdentifier
-        appBundleIDs[url] = id
-        return id
-    }
-
-    private func loadApps() {
-        let paths = UserDefaults.standard.stringArray(forKey: Self.appsKey) ?? []
-        apps = paths.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
-
-        let nc = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didLaunchApplicationNotification,
-                     NSWorkspace.didTerminateApplicationNotification,
-                     NSWorkspace.didActivateApplicationNotification] {
-            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+    /// A player launched or quit: update the island now rather than on the next slow poll.
+    private func watchPlayers() {
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 MainActor.assumeIsolated {
-                    self?.refreshRunningApps()
-                    // A player launched or quit: update the island now rather than on the next slow poll.
                     let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-                    if let id = app?.bundleIdentifier, [MediaSource.spotify.bundleID, MediaSource.music.bundleID].contains(id),
-                       note.name != NSWorkspace.didActivateApplicationNotification {
+                    if let id = app?.bundleIdentifier, [MediaSource.spotify.bundleID, MediaSource.music.bundleID].contains(id) {
                         self?.mediaDidNotify()
                     }
                 }
             }
         }
-        refreshRunningApps()
-    }
-
-    private func refreshRunningApps() {
-        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        if running != runningBundleIDs { runningBundleIDs = running }
-        if front != frontmostBundleID { frontmostBundleID = front }
-    }
-
-    private func saveApps() {
-        UserDefaults.standard.set(apps.map(\.path), forKey: Self.appsKey)
     }
 
     // MARK: - Devices
@@ -1503,7 +1474,7 @@ final class IslandModel: ObservableObject {
     private func startSystemActivities() {
         disk.onLow = { [weak self] bytes in
             let free = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-            self?.post(.disk, "", .notice(Notice(symbol: "internaldrive.fill", tint: .orange, title: "Мало места на диске",
+            self?.post(.disk, "", .notice(Notice(symbol: "internaldrive.fill", tint: .yellow, title: "Мало места на диске",
                                                  detail: "свободно \(free)")), duration: 5)
         }
         disk.start()

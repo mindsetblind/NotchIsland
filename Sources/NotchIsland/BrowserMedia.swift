@@ -23,6 +23,8 @@ final class BrowserMedia: @unchecked Sendable {
         "com.kagi.kagimacOS": "Orion",
     ]
 
+    private static let musicID = MediaSource.music.bundleID
+
     struct State {
         var title: String
         var artist: String
@@ -41,6 +43,8 @@ final class BrowserMedia: @unchecked Sendable {
 
     private let lock = NSLock()
     private var state: State?
+    /// What the Music app plays, as the system sees it: AppleScript doesn't describe every streamed track.
+    private var music: State?
     private var artwork: (id: String, image: NSImage)?
     private var process: Process?
     private var buffer = Data()
@@ -65,6 +69,12 @@ final class BrowserMedia: @unchecked Sendable {
                           album: s.album, duration: s.duration,
                           position: s.duration > 0 ? min(position, s.duration) : position,
                           isPlaying: s.isPlaying, artworkURL: s.artworkID, trackURI: nil, fetchedAt: now)
+    }
+
+    /// Title, length and cover of the track in Music; nil while the system shows another app.
+    var musicTrack: (title: String, artist: String, album: String, duration: Double, artworkID: String?)? {
+        lock.lock(); defer { lock.unlock() }
+        return music.map { ($0.title, $0.artist, $0.album, $0.duration, $0.artworkID) }
     }
 
     func artwork(for id: String?) -> NSImage? {
@@ -141,7 +151,7 @@ final class BrowserMedia: @unchecked Sendable {
         var new: State?
         let clients = Set(d["clients"] as? [String] ?? [])
         if d["none"] == nil, let title = d["title"] as? String,
-           let bundleID = d["bundleID"] as? String, let browser = Self.browsers[bundleID] {
+           let bundleID = d["bundleID"] as? String, let browser = Self.browsers[bundleID] ?? (bundleID == Self.musicID ? "" : nil) {
             new = State(title: title,
                         artist: d["artist"] as? String ?? "",
                         album: d["album"] as? String ?? "",
@@ -155,6 +165,10 @@ final class BrowserMedia: @unchecked Sendable {
         }
         let image = (d["artwork"] as? String).flatMap { Data(base64Encoded: $0) }.flatMap(NSImage.init(data:))
         lock.lock()
+        let oldMusic = music
+        music = new?.bundleID == Self.musicID ? new : nil
+        let musicChanged = music != nil && (oldMusic?.title != music?.title || oldMusic?.artworkID != music?.artworkID)
+        if music != nil { new = nil }
         let old = state
         // The system shows another app now (Spotify started): the video is still in its tab, just
         // not reported any more. Keep it while the browser still has media, so you can switch back.
@@ -168,7 +182,7 @@ final class BrowserMedia: @unchecked Sendable {
         let changed = old?.title != new?.title || old?.isPlaying != new?.isPlaying
             || old?.artworkID != new?.artworkID || abs(Self.position(of: old) - Self.position(of: new)) > 2
             || (old == nil) != (new == nil)
-        if changed { notify() }
+        if changed || musicChanged { notify() }
     }
 
     /// Position now (playing state moves on from when it was received): a seek shows as a jump.

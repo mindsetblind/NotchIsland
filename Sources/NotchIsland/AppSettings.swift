@@ -28,7 +28,6 @@ final class AppSettings: ObservableObject {
     @Published var showCompactMusic: Bool { didSet { save(showCompactMusic, "showCompactMusic") } }
     /// Starting Spotify pauses a YouTube video and vice versa — only one plays at a time.
     @Published var onePlayerAtATime: Bool { didSet { save(onePlayerAtATime, "onePlayerAtATime") } }
-    @Published var showCompactPomodoro: Bool { didSet { save(showCompactPomodoro, "showCompactPomodoro") } }
     @Published var showChargingPeek: Bool { didSet { save(showChargingPeek, "showChargingPeek") } }
     @Published var showBluetoothPeek: Bool { didSet { save(showBluetoothPeek, "showBluetoothPeek") } }
     @Published var showDrivePeek: Bool { didSet { save(showDrivePeek, "showDrivePeek") } }
@@ -42,17 +41,6 @@ final class AppSettings: ObservableObject {
     @Published var agentSoundVolume: Double { didSet { save(agentSoundVolume, "agentSoundVolume") } }
     @Published var petAlwaysVisible: Bool { didSet { save(petAlwaysVisible, "mascotAlwaysVisible") } }
     @Published var petSleepsAtNight: Bool { didSet { save(petSleepsAtNight, "mascotSleepsAtNight") } }
-    /// ⌥⇧Space calls the pet out of the notch to help with files.
-    @Published var petHotKeyEnabled: Bool { didSet { save(petHotKeyEnabled, "petHotKeyEnabled") } }
-    /// Where the pet thinks: Groq (fast, free key), Ollama (on this Mac) or Claude Code.
-    @Published var petProvider: PetProvider { didSet { save(petProvider.rawValue, "petProvider") } }
-    /// Groq model id; empty = the best available automatically.
-    @Published var petGroqModel: String { didSet { save(petGroqModel, "petGroqModel") } }
-    @Published var petOllamaModel: String { didSet { save(petOllamaModel, "petOllamaModel") } }
-    /// Claude model the pet thinks with: "sonnet" (smarter) or "haiku" (faster).
-    @Published var petModel: String { didSet { save(petModel, "petModel") } }
-    /// The pet now and then offers help on its own (tidy Downloads, screenshots…).
-    @Published var petSuggestions: Bool { didSet { save(petSuggestions, "petSuggestions") } }
     /// Count locally which features get used (Settings → Статистика).
     @Published var usageStats: Bool { didSet { save(usageStats, "usageStats") } }
     /// The cat dresses for the occasion (glasses, nightcap, seasonal hats).
@@ -71,8 +59,6 @@ final class AppSettings: ObservableObject {
     }
     /// Shrink the island to the notch while the active app's menus reach it.
     @Published var freeMenuBar: Bool { didSet { save(freeMenuBar, "freeMenuBar") } }
-    /// Hold ⌥⇧Space to talk to the pet.
-    @Published var petVoice: Bool { didSet { save(petVoice, "petVoice") } }
     /// Alert/activity kinds switched off by the user (empty = everything on; new kinds start enabled).
     @Published var disabledActivities: Set<ActivityKind> {
         didSet { save(disabledActivities.map(\.rawValue).sorted(), "disabledActivities") }
@@ -108,6 +94,15 @@ final class AppSettings: ObservableObject {
     /// The fallback way in without the iOS app: `POST /upload` from iOS Shortcuts.
     @Published var portalHTTPEnabled: Bool { didSet { save(portalHTTPEnabled, "portalHTTPEnabled") } }
     @Published var portalHTTPPort: Int { didSet { save(portalHTTPPort, "portalHTTPPort") } }
+    // The collapsed island while music plays.
+    @Published var coverGlow: Bool { didSet { save(coverGlow, "coverGlow") } }
+    @Published var coverGlowBright: Bool { didSet { save(coverGlowBright, "coverGlowBright") } }
+    /// On battery the colour stays but doesn't move.
+    @Published var coverGlowSavesBattery: Bool { didSet { save(coverGlowSavesBattery, "coverGlowSavesBattery") } }
+    /// The line being sung (asks lrclib.net, so off until turned on).
+    @Published var showLyrics: Bool { didSet { save(showLyrics, "showLyrics") } }
+    /// "Лимит почти кончился" at 90 %.
+    @Published var agentLimitAlert: Bool { didSet { save(agentLimitAlert, "agentLimitAlert") } }
     /// Picture shown instead of a cover that hasn't loaded (user's choice, else the bundled one).
     @Published private(set) var placeholderPicture: NSImage?
 
@@ -119,7 +114,6 @@ final class AppSettings: ObservableObject {
         hotKeyEnabled = bool("hotKeyEnabled", true)
         showCompactMusic = bool("showCompactMusic", true)
         onePlayerAtATime = bool("onePlayerAtATime", true)
-        showCompactPomodoro = bool("showCompactPomodoro", true)
         showChargingPeek = bool("showChargingPeek", true)
         showBluetoothPeek = bool("showBluetoothPeek", true)
         showDrivePeek = bool("showDrivePeek", true)
@@ -131,17 +125,15 @@ final class AppSettings: ObservableObject {
         agentSoundVolume = d.object(forKey: "agentSoundVolume") as? Double ?? 1
         petAlwaysVisible = bool("mascotAlwaysVisible", true)
         petSleepsAtNight = bool("mascotSleepsAtNight", true)
-        petHotKeyEnabled = bool("petHotKeyEnabled", true)
-        petModel = d.string(forKey: "petModel") ?? "sonnet"
-        petProvider = PetProvider(rawValue: d.string(forKey: "petProvider") ?? "") ?? .groq
-        petGroqModel = d.string(forKey: "petGroqModel") ?? ""
-        petOllamaModel = d.string(forKey: "petOllamaModel") ?? "qwen2.5:7b"
-        petSuggestions = bool("petSuggestions", true)
-        petVoice = bool("petVoice", true)
         freeMenuBar = bool("freeMenuBar", true)
-        petStyle = d.string(forKey: "petStyle") ?? "icosa"
+        petStyle = d.string(forKey: "petStyle") ?? "eyes"
         catSkin = d.string(forKey: "catSkin") ?? "soft"   // smoky glass, closest to the notch
         petAccessories = bool("petAccessories", true)
+        coverGlow = bool("coverGlow", true)
+        coverGlowBright = bool("coverGlowBright", false)
+        coverGlowSavesBattery = bool("coverGlowSavesBattery", true)
+        showLyrics = bool("showLyrics", false)
+        agentLimitAlert = bool("agentLimitAlert", true)
         deskWidget = bool("deskWidget", false)
         usageStats = bool("usageStats", true)
         clipboardEnabled = bool("clipboardEnabled", false)

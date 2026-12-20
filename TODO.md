@@ -42,23 +42,23 @@
   Проверка `"Library"` чувствительна к регистру, а APFS нет: `~/library/...` проходит. Симлинки внутри домашней папки не раскрываются, через них можно выйти за её пределы.
   Исправление: сравнение без учёта регистра; раскрывать симлинки у существующей части пути перед проверкой. Добавить тесты.
 
-- [ ] **Текст о Groq не совпадает с поведением** — `Sources/NotchIsland/PetFastBrain.swift:241`, `:367`.
+- [x] **Текст о Groq не совпадает с поведением** — `Sources/NotchIsland/PetFastBrain.swift:241`, `:367`. Помощник удалён.
   В настройках сказано, что уходят «запрос и имена файлов», но `read_file` и поиск по содержимому отправляют и содержимое файлов.
   Исправление: поправить текст; возможно, сделать чтение содержимого отдельным переключателем.
 
-- [ ] **«Звук никуда не отправляется» не всегда правда** — `Sources/NotchIsland/PetVoice.swift:47`, `Info.plist` (`NSMicrophoneUsageDescription`).
+- [x] **«Звук никуда не отправляется» не всегда правда** — `Sources/NotchIsland/PetVoice.swift:47`, `Info.plist` (`NSMicrophoneUsageDescription`). Помощник удалён.
   Если распознавание на устройстве недоступно, речь молча уходит на серверы Apple.
   Исправление: при `!supportsOnDeviceRecognition` отказывать (`Failure.unavailable`) или явно предупреждать.
 
-- [ ] **План питомца выполняется на главном потоке** — `Sources/NotchIsland/PetAssistant.swift:599`.
+- [x] **План питомца выполняется на главном потоке** — `Sources/NotchIsland/PetAssistant.swift:599`. Помощник удалён.
   Копирование и zip больших папок подвешивают интерфейс.
   Исправление: вынести `executor.run` в фон, показать прогресс.
 
-- [ ] **Перемотка очереди Spotify блокирует главный поток** — `Sources/NotchIsland/Model.swift:969`, `Services.swift:190`.
+- [x] **Перемотка очереди Spotify блокирует главный поток** — `Sources/NotchIsland/Model.swift:969`, `Services.swift:190`.
   `currentSpotifyTrack()` — синхронный AppleScript без `with timeout`, до 100 шагов по 12 вызовов.
   Исправление: асинхронный вариант на очереди AppleScript и таймаут в скрипте.
 
-- [ ] **Зависшее чужое приложение подвешивает остров** — `Sources/NotchIsland/MenuBarWatcher.swift:83`.
+- [x] **Зависшее чужое приложение подвешивает остров** — `Sources/NotchIsland/MenuBarWatcher.swift:83`.
   Таймаут 0.25 с ставится только на элемент приложения; запросы к строке меню и её пунктам идут с системным таймаутом, проверка — каждые 4 с на главном потоке.
   Исправление: задать таймаут через system-wide элемент или увести опрос в фон.
 
@@ -66,7 +66,7 @@
   `activeSpaceDidChange` вызывает `systemDidWake`: реакция «проснулся», опрос плеера, диска и календаря при каждом переключении Space. `didWake` и `screensDidWake` к тому же срабатывают парой.
   Исправление: для смены Space оставить только `layoutPanel()` + `orderFrontRegardless()`.
 
-- [ ] **Пробел перехватывается глобально** — `Sources/NotchIsland/main.swift:318`.
+- [x] **Пробел перехватывается глобально** — `Sources/NotchIsland/main.swift:318`.
   Если остров открыт по ⌥Space на вкладке музыки, пробелы в активном приложении уходят в play/pause.
   Исправление: не регистрировать клавишу при `pinnedOpen`, либо только пока курсор над островом.
 
@@ -101,14 +101,13 @@
 ### Мелочи
 
 - [ ] Надпись «Удерживай Esc 2 секунды» при `escHoldSeconds = 1` — `Sources/NotchIsland/CleaningMode.swift:14`, `:192`.
-- [ ] `PetPlan.classify` считает любую ошибку со словом «oauth» отсутствием входа — `Sources/NotchIslandCore/PetFiles.swift:116`.
+- [x] `PetPlan.classify` считает любую ошибку со словом «oauth» отсутствием входа — `Sources/NotchIslandCore/PetFiles.swift:116`. Помощник удалён.
 - [ ] Любой новый файл в Загрузках объявляется «загружено», включая созданные вручную папки — `Sources/NotchIsland/SystemActivities.swift:108`.
-- [ ] Счётчик помидоров за день не сбрасывается в полночь, пока не завершён следующий фокус — `Sources/NotchIsland/Pomodoro.swift:168`.
-- [ ] `AppSettings` читается из фоновых потоков (`petModel` в `prewarm`) без изоляции — `Sources/NotchIsland/PetAssistant.swift:100`.
-- [ ] `showPlaying` может закрыть панель раньше времени, если за паузу началось новое воспроизведение — `Sources/NotchIsland/PetAssistant.swift:476`.
+- [x] `AppSettings` читается из фоновых потоков (`petModel` в `prewarm`) без изоляции — `Sources/NotchIsland/PetAssistant.swift:100`. Помощник удалён.
+- [x] `showPlaying` может закрыть панель раньше времени, если за паузу началось новое воспроизведение — `Sources/NotchIsland/PetAssistant.swift:476`. Помощник удалён.
 - [ ] `hookCommand` ломается на пути с одинарной кавычкой; после переноса приложения хуки молча указывают на старый путь — `Sources/NotchIsland/ClaudeHooks.swift:11`.
 - [ ] `BluetoothPager` может быть освобождён до позднего колбэка IOBluetooth; `closeConnection()` вызывается не с главного потока — `Sources/NotchIsland/SpeakerLink.swift:169`, `:245`.
-- [ ] `NSAppleScript` для Finder запускается на произвольной фоновой очереди — `Sources/NotchIsland/PetAssistant.swift:246`.
+- [x] `NSAppleScript` для Finder запускается на произвольной фоновой очереди — `Sources/NotchIsland/PetAssistant.swift:246`. Помощник удалён.
 - [ ] Заметки релиза вставляются в CDATA без экранирования — `release.sh:43`.
 
 ### Оптимизация

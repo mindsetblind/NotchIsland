@@ -6,36 +6,34 @@ import SwiftUI
 enum UsageEvent: String, CaseIterable {
     // Island
     case islandOpenedClick, islandOpenedHover, islandOpenedHotKey
-    case tabMusic, tabApps, tabShelf, tabClipboard, tabAgents, tabTools
+    case tabMusic, tabShelf, tabClipboard, tabAgents, tabTools
     // Music
     case musicControl, playlistOpened, trackChosen
     // Files
-    case shelfAdded, airDrop, appLaunched, portalReceived
+    case shelfAdded, shelfConverted, airDrop, portalReceived
     // Tools
-    case pomodoroStarted, colorPicked, cleaningStarted, homeOpened, lampToggled, speakerConnected
+    case colorPicked, cleaningStarted, homeOpened, lampToggled, speakerConnected
     // Clipboard
     case clipboardCopied, clipboardSearchOpened
     // Pet
-    case petPanelOpened, petVoice, petQuick, petModel, petPlanRun, petUndo, petMusic, petTag
-    case petOfferShown, petOfferAccepted, catPetted, catSkinChanged
+    case catPetted, catSkinChanged
     // Agents
     case agentPermissionAnswered
     // App
     case settingsOpened
 
-    enum Group: String, CaseIterable { case island = "Остров", music = "Музыка", files = "Файлы и приложения",
+    enum Group: String, CaseIterable { case island = "Остров", music = "Музыка", files = "Файлы",
                                        tools = "Инструменты", clipboard = "Буфер", pet = "Pet", agents = "Агенты", app = "Приложение" }
 
     var group: Group {
         switch self {
-        case .islandOpenedClick, .islandOpenedHover, .islandOpenedHotKey, .tabMusic, .tabApps, .tabShelf,
+        case .islandOpenedClick, .islandOpenedHover, .islandOpenedHotKey, .tabMusic, .tabShelf,
              .tabClipboard, .tabAgents, .tabTools: return .island
         case .musicControl, .playlistOpened, .trackChosen: return .music
-        case .shelfAdded, .airDrop, .appLaunched, .portalReceived: return .files
-        case .pomodoroStarted, .colorPicked, .cleaningStarted, .homeOpened, .lampToggled, .speakerConnected: return .tools
+        case .shelfAdded, .shelfConverted, .airDrop, .portalReceived: return .files
+        case .colorPicked, .cleaningStarted, .homeOpened, .lampToggled, .speakerConnected: return .tools
         case .clipboardCopied, .clipboardSearchOpened: return .clipboard
-        case .petPanelOpened, .petVoice, .petQuick, .petModel, .petPlanRun, .petUndo, .petMusic, .petTag,
-             .petOfferShown, .petOfferAccepted, .catPetted, .catSkinChanged: return .pet
+        case .catPetted, .catSkinChanged: return .pet
         case .agentPermissionAnswered: return .agents
         case .settingsOpened: return .app
         }
@@ -46,8 +44,7 @@ enum UsageEvent: String, CaseIterable {
         case .islandOpenedClick: return "Открыл остров кликом"
         case .islandOpenedHover: return "Открыл остров наведением"
         case .islandOpenedHotKey: return "Открыл остров по ⌥Space"
-        case .tabMusic: return "Вкладка «Музыка»"
-        case .tabApps: return "Вкладка «Приложения»"
+        case .tabMusic: return "Вкладка «Главная»"
         case .tabShelf: return "Вкладка «Полка»"
         case .tabClipboard: return "Вкладка «Буфер»"
         case .tabAgents: return "Вкладка «Агенты»"
@@ -56,10 +53,9 @@ enum UsageEvent: String, CaseIterable {
         case .playlistOpened: return "Открыл плейлист"
         case .trackChosen: return "Выбрал трек в плейлисте"
         case .shelfAdded: return "Положил файл на полку"
+        case .shelfConverted: return "Конвертировал файл"
         case .airDrop: return "AirDrop через остров"
         case .portalReceived: return "Принял файл через Portal"
-        case .appLaunched: return "Запустил приложение из острова"
-        case .pomodoroStarted: return "Запустил помидор"
         case .colorPicked: return "Пипетка"
         case .cleaningStarted: return "Режим чистки"
         case .homeOpened: return "Открыл «Дом»"
@@ -67,16 +63,6 @@ enum UsageEvent: String, CaseIterable {
         case .speakerConnected: return "Звук на Станцию"
         case .clipboardCopied: return "Скопировал из истории буфера"
         case .clipboardSearchOpened: return "Поиск по буферу (⌃⌥V)"
-        case .petPanelOpened: return "Позвал pet (⌥⇧Space)"
-        case .petVoice: return "Говорил с pet голосом"
-        case .petQuick: return "Быстрая команда pet (без модели)"
-        case .petModel: return "Вопрос модели"
-        case .petPlanRun: return "Выполнил план с файлами"
-        case .petUndo: return "Отменил план"
-        case .petMusic: return "Включил музыку через pet"
-        case .petTag: return "@-тег плейлиста"
-        case .petOfferShown: return "Pet предложил помощь"
-        case .petOfferAccepted: return "Принял предложение pet"
         case .catPetted: return "Погладил кота"
         case .catSkinChanged: return "Сменил вид кота"
         case .agentPermissionAnswered: return "Ответил Claude из острова"
@@ -159,54 +145,46 @@ struct UsageSettings: View {
         let unused = UsageEvent.allCases.filter { (totals[$0.rawValue] ?? 0) == 0 }
         let top = max(1, used.first.map { totals[$0.rawValue] ?? 0 } ?? 1)
 
-        Form {
-            Section {
-                Toggle("Считать, чем я пользуюсь", isOn: $settings.usageStats)
-                Text("Только счётчики по дням — без названий файлов, треков и текста. Хранится на этом Mac и никуда не отправляется.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Picker("Период", selection: $window) {
+        SettingsSection {
+            Toggle("Считать, чем я пользуюсь", isOn: $settings.usageStats)
+            if settings.usageStats {
+                SettingsPicker("Период", selection: $window) {
                     Text("7 дней").tag(7)
                     Text("30 дней").tag(30)
                 }
                 .pickerStyle(.segmented)
-                Text("Активных дней: \(usage.log.activeDays(lastDays: window)) из \(window)").foregroundStyle(.secondary)
-            }
-            Section("Пользуюсь") {
-                if used.isEmpty {
-                    Text("Пока пусто — статистика появится по мере работы").foregroundStyle(.secondary)
-                }
-                ForEach(used, id: \.self) { e in
-                    let n = totals[e.rawValue] ?? 0
-                    HStack(spacing: 10) {
-                        Text(e.title).lineLimit(1)
-                        Spacer(minLength: 8)
-                        GeometryReader { geo in
-                            Capsule().fill(Color.accentColor.opacity(0.7))
-                                .frame(width: max(3, geo.size.width * CGFloat(n) / CGFloat(top)))
-                                .frame(maxWidth: .infinity, alignment: .trailing)
+                DisclosureGroup("Активных дней: \(usage.log.activeDays(lastDays: window)) из \(window)") {
+                    ForEach(used, id: \.self) { e in
+                        let n = totals[e.rawValue] ?? 0
+                        HStack(spacing: 10) {
+                            Text(e.title).lineLimit(1)
+                            Spacer(minLength: 8)
+                            GeometryReader { geo in
+                                Capsule().fill(.white.opacity(0.7))
+                                    .frame(width: max(3, geo.size.width * CGFloat(n) / CGFloat(top)))
+                                    .frame(maxWidth: .infinity, alignment: .trailing)
+                            }
+                            .frame(width: 120, height: 6)
+                            Text("\(n)").monospacedDigit().frame(width: 36, alignment: .trailing)
                         }
-                        .frame(width: 120, height: 6)
-                        Text("\(n)").monospacedDigit().frame(width: 36, alignment: .trailing)
+                    }
+                    if !unused.isEmpty {
+                        Text("Ни разу: " + unused.map(\.title).joined(separator: " · ")).font(.callout).foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Spacer()
+                        Button(copied ? "Скопировано" : "Скопировать отчёт") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(usage.report(lastDays: window), forType: .string)
+                            copied = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
+                        }
+                        Button("Сбросить", role: .destructive) { usage.reset() }
                     }
                 }
             }
-            Section("Ни разу за \(window) дн.") {
-                Text(unused.map(\.title).joined(separator: " · "))
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Section {
-                HStack {
-                    Button(copied ? "Скопировано ✓" : "Скопировать отчёт") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(usage.report(lastDays: window), forType: .string)
-                        copied = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
-                    }
-                    Spacer()
-                    Button("Сбросить", role: .destructive) { usage.reset() }
-                }
-            }
+        } header: {
+            SettingsHeader("Статистика", info: "Только счётчики по дням, без названий файлов, треков и текста. Хранится на этом Mac и никуда не отправляется.")
         }
-        .formStyle(.grouped)
     }
 }

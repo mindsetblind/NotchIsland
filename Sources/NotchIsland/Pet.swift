@@ -15,9 +15,9 @@ enum PetMood: Equatable {
     case scared      // battery almost empty: shrinks and trembles
     case sad         // a device left, a build failed: droopy ears and eyes
     case waking      // the Mac woke up: a yawn and a stretch
-    case listening   // the assistant hears you speak
-    case thinking    // the assistant is working out a plan
-    case presenting  // the assistant has a plan to show
+    case listening   // unused for now: listening to speech
+    case thinking    // working something out
+    case presenting  // unused for now: has something to show
     case failed      // a build failed: a glitch, then sad
 
     /// The cat has no animations of its own for the newer moods.
@@ -45,17 +45,20 @@ struct PetFace: View {
     let mood: PetMood
     var size: CGFloat = 18
     var gaze: CGFloat? = nil
+    var workers: [CodingAgent] = []
 
     var body: some View {
-        PetAvatar(mood: mood, catK: size / 34, gaze: gaze, accessories: [], extras: PetExtras())
+        PetAvatar(mood: mood, catK: size / 34, gaze: gaze, accessories: [], extras: PetExtras(workers: workers))
             .frame(width: size * 1.6, height: size)
     }
 }
 
-/// What the icosahedron shows besides the mood (the cat ignores it).
+/// What the pet shows besides the mood (the cat ignores it).
 struct PetExtras {
     var progress: Double? = nil
     var agents = 0
+    /// Agents at work: the eyes take their look.
+    var workers: [CodingAgent] = []
     /// Assemble from flying faces when it first appears.
     var entrance = false
     /// The pet that always sits by the notch: may unfold now and then after a long idle stretch.
@@ -63,7 +66,7 @@ struct PetExtras {
     var motif: IcosaMotif = .none
 }
 
-/// The pet in the chosen look (Settings → Пет): the icosahedron or the cat.
+/// The pet in the chosen look (Settings → Пет): the eyes, the icosahedron or the cat.
 struct PetAvatar: View {
     @ObservedObject private var settings = AppSettings.shared
     let mood: PetMood
@@ -75,6 +78,8 @@ struct PetAvatar: View {
     var body: some View {
         if settings.petStyle == PetStyle.cat.rawValue {
             CatView(mood: mood.catFallback, pointsPerCSSPixel: catK, gaze: gaze, accessories: accessories)
+        } else if settings.petStyle == PetStyle.eyes.rawValue {
+            EyesView(mood: mood, gaze: gaze, workers: extras.workers)
         } else if Snapshots.active {
             GeometryReader { geo in
                 Image(nsImage: IcosaNSView.still(mood: mood, size: geo.size))
@@ -97,7 +102,13 @@ struct PetAvatar: View {
 }
 
 enum PetStyle: String, CaseIterable, Identifiable {
-    case icosa, cat
+    case eyes, icosa, cat
     var id: String { rawValue }
-    var title: String { self == .icosa ? "Икосаэдр" : "Кот" }
+    var title: String {
+        switch self {
+        case .eyes: return "Глаза"
+        case .icosa: return "Икосаэдр"
+        case .cat: return "Кот"
+        }
+    }
 }

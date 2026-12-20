@@ -11,7 +11,7 @@ import simd
 /// What the island tells the pet besides its mood.
 struct IcosaInput: Equatable {
     var mood: PetMood = .idle
-    /// 0…1 lights the faces one by one (pomodoro); nil = no progress.
+    /// 0…1 lights the faces one by one; nil = no progress.
     var progress: Double? = nil
     /// Claude Code sessions in progress — each one is a small satellite.
     var agents: Int = 0
