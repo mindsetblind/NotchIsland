@@ -166,9 +166,11 @@ import Testing
         #expect(week.days.suffix(2).map(\.seconds) == [10, 190])
         // Still one play of the track, also when both halves are long enough to count.
         #expect(week.tracks.first?.times == 1)
+        #expect(week.tracks.first?.seconds == 200)
         var even = ListeningLog()
         even.add(title: "a", artist: "x", length: 200, seconds: 200, at: before.addingTimeInterval(-90), sameAsLast: false, calendar: utc)
         #expect(even.week(now: now, calendar: utc).tracks.first?.times == 1)
+        #expect(even.week(now: now, calendar: utc).tracks.first?.seconds == 200)
         // A track on repeat from the evening into the next day.
         var log2 = ListeningLog()
         log2.add(title: "a", artist: "x", length: 200, seconds: 10, at: before, sameAsLast: false, calendar: utc)

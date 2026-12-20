@@ -92,20 +92,21 @@ public struct ListeningLog: Codable, Equatable, Sendable {
             // A track heard through midnight is one play, counted on the day it became one.
             let same = play.continues == true && before?.play.title == play.title && before?.play.artist == play.artist
             let heard = same ? before?.seconds ?? 0 : 0
-            let times = Play.times(heard + play.seconds, play.length) - (heard > 0 ? Play.times(heard, play.length) : 0)
+            let total = Play.times(heard + play.seconds, play.length), counted = heard > 0 ? Play.times(heard, play.length) : 0
             before = (play, heard + play.seconds)
             guard play.start >= earlier, play.start <= now else { continue }   // the clock may have been set back
             guard play.start >= start else { week.before = (week.before ?? 0) + play.seconds; continue }
             week.seconds += play.seconds
             byDay[calendar.startOfDay(for: play.start), default: 0] += play.seconds
             byPart[Self.part(calendar.component(.hour, from: play.start)), default: 0] += play.seconds
-            guard times > 0 else { continue }
+            guard total > 0 else { continue }
+            let times = total - counted, seconds = play.seconds + (counted == 0 ? heard : 0)
             let id = [play.title.lowercased(), play.artist.lowercased()]
             let t = tracks[id] ?? (play, 0, 0)
-            tracks[id] = (t.item, t.times + times, t.seconds + play.seconds)
+            tracks[id] = (t.item, t.times + times, t.seconds + seconds)
             guard !play.artist.isEmpty else { continue }
             let a = artists[id[1]] ?? (play.artist, 0, 0)
-            artists[id[1]] = (a.name, a.times + times, a.seconds + play.seconds)
+            artists[id[1]] = (a.name, a.times + times, a.seconds + seconds)
         }
         week.days = (0..<7).reversed().map { .init(date: day($0), seconds: byDay[day($0)] ?? 0) }
         week.favouritePart = PartOfDay.allCases.filter { (byPart[$0] ?? 0) > 0 }.max { byPart[$0]! < byPart[$1]! }
