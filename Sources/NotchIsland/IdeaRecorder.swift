@@ -487,9 +487,7 @@ extension ShelfAudio {
             let known = AudioHints(name: url.deletingPathExtension().lastPathComponent).tempo
             guard let midi = IdeaRecorder.notes(samples, rate: rate, tempo: known ?? tempo, onGrid: known != nil) else { throw ShelfTool.Failure.noNotes }
             let base = url.deletingPathExtension()
-            let out = FreeName.url(base, "mid")
-            try midi.data.write(to: out)
-            return out
+            return try await ShelfConverter.deliver(beside: url, as: base, "mid") { try midi.data.write(to: $0) }
         }.value
     }
 }
