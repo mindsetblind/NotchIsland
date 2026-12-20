@@ -110,7 +110,7 @@ public final class ClipboardStore: ObservableObject {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         if pinned && items.filter(\.pinned).count >= policy.maxPinned { return }
         items[i].pinned = pinned
-        sortAndSave()
+        prune()
     }
 
     /// Marks an item as just used (copied back from the history).

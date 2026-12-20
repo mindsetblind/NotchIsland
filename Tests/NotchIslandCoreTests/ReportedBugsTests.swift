@@ -95,4 +95,21 @@ import Testing
         c.advance()
         #expect(c.current == nil)
     }
+
+    @MainActor @Test func unpinningAppliesTheLimitsAtOnce() throws {
+        var t = now
+        let s = ClipboardStore(fileURL: nil, policy: ClipboardPolicy(maxItems: 5, maxAge: 1000), now: { t })
+        s.add("first")
+        s.setPinned(try #require(s.items.first).id, true)
+        for i in 0..<5 { t += 1; s.add("other \(i)") }
+        s.setPinned(try #require(s.items.first { $0.text == "first" }).id, false)
+        #expect(s.items.count == 5)
+
+        let old = ClipboardStore(fileURL: nil, policy: ClipboardPolicy(maxAge: 10), now: { t })
+        old.add("old")
+        old.setPinned(try #require(old.items.first).id, true)
+        t += 11
+        old.setPinned(try #require(old.items.first).id, false)
+        #expect(old.items.isEmpty)
+    }
 }
