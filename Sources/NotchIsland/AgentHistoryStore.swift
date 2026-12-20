@@ -180,7 +180,8 @@ final class AgentHistoryStore: ObservableObject {
     }
 
     static func open(_ session: RecentSession, of agent: CodingAgent) {
-        openLink(agent == .claude ? "claude://code/\(session.id)" : "codex://threads/\(session.id)")
+        // The same link Claude itself gives to Spotlight for its sessions.
+        openLink(agent == .claude ? "claude://code/continue?session=\(session.id)" : "codex://threads/\(session.id)")
     }
 
     static func openNew(_ agent: CodingAgent) {
