@@ -211,7 +211,7 @@ struct PetTile: View {
         if claude.isAnyWaiting, let s = claude.leadingSession { return "\(model.agentTitle(s.id) ?? s.project) ждёт тебя" }
         if model.homeShowsMusic {
             guard model.nowPlaying?.isPlaying == true else { return "pet отдыхает" }
-            return model.liked == true ? "pet тоже нравится" : "pet слушает с тобой"
+            return model.liked == true ? "<3" : "pet слушает с тобой"
         }
         return "pet думает"
     }
