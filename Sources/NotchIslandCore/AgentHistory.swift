@@ -24,6 +24,12 @@ public struct AgentLimit: Equatable, Sendable {
 
     public init(usedPercent: Int, resetsAt: Date?) { self.usedPercent = usedPercent; self.resetsAt = resetsAt }
 
+    /// A percent from someone else's file: 0…100, nil when it makes no sense.
+    static func percent(_ value: Double) -> Int? {
+        guard value.isFinite, abs(value) <= 1000 else { return nil }
+        return min(100, max(0, Int(value.rounded())))
+    }
+
     public var isAlmostOut: Bool { usedPercent >= 90 }
     public var isOut: Bool { usedPercent >= 100 }
 
@@ -108,7 +114,7 @@ public enum AgentHistoryParser {
             let resets = text.flatMap(iso.date(from:))
             // A window that has been reset since starts from zero.
             if let resets, resets <= now { return AgentLimit(usedPercent: 0, resetsAt: nil) }
-            return AgentLimit(usedPercent: min(100, max(0, Int(used.rounded()))), resetsAt: resets)
+            return AgentLimit.percent(used).map { AgentLimit(usedPercent: $0, resetsAt: resets) }
         }
         return found.max { $0.usedPercent < $1.usedPercent }.map { ($0, Date(timeIntervalSince1970: at / 1000)) }
     }

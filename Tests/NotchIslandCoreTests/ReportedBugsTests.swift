@@ -29,4 +29,17 @@ import Testing
         #expect(Set(urls).count == 40)
         #expect(Set(try urls.map { try String(contentsOf: $0, encoding: .utf8) }).count == 40)
     }
+
+    @Test func anAbsurdClaudePercentIsSkipped() throws {
+        func limit(_ percents: String...) -> Int? {
+            let windows = percents.map { #"{"kind":"session","percent":\#($0)}"# }.joined(separator: ",")
+            let json = #"{"cachedUsageUtilization":{"fetchedAtMs":1,"utilization":{"limits":[\#(windows)]}}}"#
+            return AgentHistoryParser.claudeLimit(Data(json.utf8), now: now)?.limit.usedPercent
+        }
+        #expect(limit("1e25") == nil)
+        #expect(limit("1e25", "40") == 40)
+        #expect(limit("0") == 0)
+        #expect(limit("100") == 100)
+        #expect(limit("104") == 100)
+    }
 }
