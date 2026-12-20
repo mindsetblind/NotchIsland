@@ -61,4 +61,17 @@ import Testing
         #expect(AgentLimit(usedPercent: 1, resetsAt: now.addingTimeInterval(-5)).resetText(now: now) == nil)
         #expect(AgentLimit(usedPercent: 1, resetsAt: now.addingTimeInterval(90 * 60)).resetText(now: now) == "сброс через 2 ч")
     }
+
+    @Test func repeatedHomeIDsDoNotBreakThePlan() throws {
+        let json = #"{"rooms":[{"id":"a"},{"id":"a"}],"devices":[{"id":"l","type":"devices.types.light","room":"a"},{"id":"l","type":"devices.types.light","room":"a"}]}"#
+        let home = try YandexHome.parseUserInfo(Data(json.utf8))
+        #expect(home.rooms.count == 1)
+        #expect(home.lamps.count == 1)
+        var layout = HomeLayout(lamps: ["l": .init(x: 1, y: 1)])
+        #expect(HomePlan.make(home, layout: layout).lamps.first?.x == 1)
+        // A saved layout can hold them too.
+        let extra = HomeLayout.ExtraRoom(id: "extra-1", name: "x", rect: .init(x: 0, y: 0, width: 2, depth: 2))
+        layout.extras = [extra, extra]
+        #expect(HomePlan.make(home, layout: layout).lamps.count == 1)
+    }
 }
