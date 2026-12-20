@@ -708,7 +708,8 @@ struct ShelfItem: View {
         .onTapGesture(count: 2) { NSWorkspace.shared.open(url) }
         .onDrag {
             model.beginDragOut()
-            return NSItemProvider(contentsOf: url) ?? NSItemProvider()
+            // As a link to the file: handed over as contents, it lands in Finder as "PDF-документ.pdf".
+            return NSItemProvider(object: url as NSURL)
         }
         .contextMenu {
             Button("Открыть") { NSWorkspace.shared.open(url) }
