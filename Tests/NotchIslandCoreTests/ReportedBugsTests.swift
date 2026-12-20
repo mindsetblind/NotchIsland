@@ -112,4 +112,15 @@ import Testing
         old.setPinned(try #require(old.items.first).id, false)
         #expect(old.items.isEmpty)
     }
+
+    @MainActor @Test func copyingAgainForgetsWhatIsTooOld() {
+        var t = now
+        let s = ClipboardStore(fileURL: nil, policy: ClipboardPolicy(maxAge: 10), now: { t })
+        s.add("B")
+        t += 1
+        s.add("C")
+        t += 10
+        #expect(s.add("C") == .bumped)
+        #expect(s.items.map(\.text) == ["C"])
+    }
 }

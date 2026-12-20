@@ -93,7 +93,7 @@ public final class ClipboardStore: ObservableObject {
         if let i = items.firstIndex(where: { $0.text == raw }) {
             items[i].copiedAt = now()
             if let sourceApp { items[i].sourceApp = sourceApp }
-            sortAndSave()
+            prune()
             return .bumped
         }
         items.append(ClipItem(text: raw, kind: Self.kind(of: trimmed), copiedAt: now(), sourceApp: sourceApp))
@@ -117,7 +117,7 @@ public final class ClipboardStore: ObservableObject {
     public func touch(_ id: UUID) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         items[i].copiedAt = now()
-        sortAndSave()
+        prune()
     }
 
     /// Removes everything except pinned items.
@@ -195,11 +195,6 @@ public final class ClipboardStore: ObservableObject {
 
     private func sortItems() {
         items.sort { $0.pinned != $1.pinned ? $0.pinned : $0.copiedAt > $1.copiedAt }
-    }
-
-    private func sortAndSave() {
-        sortItems()
-        save()
     }
 
     /// Replaces the items for UI snapshots without touching the history file.
