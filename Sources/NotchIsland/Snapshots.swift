@@ -566,6 +566,11 @@ enum TabsCapture {
         shot("home-agents")
         model.claude.clearForSnapshots()
         shot("home-quiet")
+        for (name, card) in [("claude", IslandModel.AgentCard.limits(.claude)), ("codex", .limits(.codex)), ("sessions", .sessions(.codex))] {
+            model.agentCard = card
+            shot("home-limits-\(name)")
+        }
+        model.agentCard = nil
         model.fillMusicForSnapshots(np, cover: cover, liked: true)
         shot("home-music")
         MusicDiary.shared.fillForSnapshots()

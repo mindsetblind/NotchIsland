@@ -8,14 +8,22 @@ struct HomeTab: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var claude: ClaudeMonitor
     @ObservedObject private var history = AgentHistoryStore.shared
-    /// Quiet Home: whose sessions are open instead of the limits.
-    @State private var opened: CodingAgent?
     /// Agents connected in Settings; read when Home appears, not on every redraw.
     @State private var connected = Set(CodingAgent.allCases.filter(AgentHooks.isInstalled))
 
     var body: some View {
         HStack(spacing: 10) {
-            if model.homeShowsMusic || model.mediaProblem != nil {
+            if let card = model.agentCard {
+                switch card {
+                case .limits(let agent):
+                    LimitsCard(agent: agent, limit: history.limits[agent], read: history.limitsRead[agent],
+                               back: { show(nil) }, sessions: { show(.sessions(agent)) })
+                case .sessions(let agent):
+                    RecentCard(model: model, agent: agent, rows: Array(AgentRow.all(history, claude, agent: agent).prefix(3))) {
+                        show(.limits(agent))
+                    }
+                }
+            } else if model.homeShowsMusic || model.mediaProblem != nil {
                 if let np = model.nowPlaying { MusicCard(model: model, np: np) } else { MediaProblemCard(model: model) }
             } else if claude.isAnyWorking || claude.isAnyWaiting {
                 let rows = AgentRow.all(history, claude).filter { $0.status == .working || $0.status == .waiting }.prefix(3)
@@ -23,14 +31,10 @@ struct HomeTab: View {
                     .padding(10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .islandCard()
-            } else if let opened {
-                RecentCard(model: model, agent: opened, rows: Array(AgentRow.all(history, claude, agent: opened).prefix(3))) {
-                    withAnimation(IslandModel.spring) { self.opened = nil }
-                }
             } else {
                 ForEach(shownAgents) { agent in
                     LimitTile(agent: agent, limit: history.limits[agent], latest: history.sessions[agent]?.first) {
-                        withAnimation(IslandModel.spring) { opened = agent }
+                        show(.limits(agent))
                     }
                 }
             }
@@ -38,6 +42,12 @@ struct HomeTab: View {
                 .frame(width: 222)
         }
         .onAppear { connected = Set(CodingAgent.allCases.filter(AgentHooks.isInstalled)) }
+        // Closing the island or leaving Home goes back to the usual Home.
+        .onDisappear { model.agentCard = nil }
+    }
+
+    private func show(_ card: IslandModel.AgentCard?) {
+        withAnimation(IslandModel.spring) { model.agentCard = card }
     }
 
     /// Only the AIs the person uses: connected ones; with none connected, those that left any trace.
@@ -51,6 +61,13 @@ struct HomeTab: View {
 }
 
 // MARK: - Limits
+
+extension CodingAgent {
+    /// What is left, like a fuel gauge: a full arc is a fresh limit. The same for both AIs, so the small
+    /// icons read alike (Codex itself counts this way, Claude the other).
+    func shown(_ used: Int) -> Int { 100 - used }
+    var shownWord: String { "осталось" }
+}
 
 /// One AI: how much of its tightest limit is used. A click lists its recent sessions.
 private struct LimitTile: View {
@@ -70,19 +87,19 @@ private struct LimitTile: View {
                 }
                 Spacer(minLength: 0)
                 if let limit {
-                    (Text("\(limit.usedPercent)").font(.system(size: 34, weight: .semibold))
+                    (Text("\(agent.shown(limit.usedPercent))").font(.system(size: 34, weight: .semibold))
                         + Text("%").font(.system(size: 18, weight: .semibold)).foregroundColor(.white.opacity(0.6)))
                         .monospacedDigit()
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule().fill(.white.opacity(0.14))
                             Capsule().fill(limit.isAlmostOut ? IslandColor.red : .white)
-                                .frame(width: max(4, geo.size.width * Double(limit.usedPercent) / 100))
+                                .frame(width: max(4, geo.size.width * Double(agent.shown(limit.usedPercent)) / 100))
                         }
                     }
                     .frame(height: 4)
                     .padding(.top, 10)
-                    Text([limit.isOut ? "закончился" : "занято", limit.resetText(now: Date())].compactMap { $0 }.joined(separator: " · "))
+                    Text([limit.isOut ? "закончился" : agent.shownWord, limit.resetText(now: Date())].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 12)).foregroundStyle(.white.opacity(0.62)).lineLimit(1)
                         .padding(.top, 8)
                 } else if let latest {
@@ -105,6 +122,89 @@ private struct LimitTile: View {
         }
         .buttonStyle(SoftButtonStyle(corner: 22, scale: 1.015))
         .accessibilityLabel("\(agent.name): недавние сессии")
+    }
+}
+
+/// One AI's limits up close: every window, who used the week, when it was read. Sessions are one click away.
+private struct LimitsCard: View {
+    let agent: CodingAgent
+    let limit: AgentLimit?
+    let read: Date?
+    let back: () -> Void
+    let sessions: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Button(action: back) {
+                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
+                        .frame(width: 30, height: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(SoftButtonStyle())
+                .accessibilityLabel("Назад")
+                AgentIcon(agent: agent, size: 20)
+                Text(agent == .claude ? "Claude" : agent.name).font(.system(size: 13, weight: .semibold))
+                if let plan = limit?.plan {
+                    Text(plan).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.7))
+                        .padding(.horizontal, 7).frame(height: 18).background(.white.opacity(0.1), in: Capsule())
+                }
+                Spacer()
+                Button(action: sessions) {
+                    HStack(spacing: 4) {
+                        Text("Недавние сессии")
+                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                    }
+                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).padding(.horizontal, 10).frame(height: 30)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(SoftButtonStyle())
+            }
+            .padding(.bottom, 6)
+            if let limit, !limit.windows.isEmpty {
+                Spacer(minLength: 0)
+                HStack(alignment: .top, spacing: 22) { ForEach(Array(limit.windows.prefix(3).enumerated()), id: \.offset) { column($0.element) } }
+                    .padding(.horizontal, 6)
+                Spacer(minLength: 8)
+                footer(limit)
+            } else {
+                Spacer(minLength: 0)
+                Text(limit == nil ? "Лимит пока неизвестен" : "\(agent.shownWord.capitalized) \(agent.shown(limit!.usedPercent))%")
+                    .font(.system(size: 13)).foregroundStyle(.white.opacity(0.62)).frame(maxWidth: .infinity)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .islandCard()
+    }
+
+    private func column(_ w: LimitWindow) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(w.title).font(.system(size: 12)).foregroundStyle(.white.opacity(0.62)).lineLimit(1)
+            (Text("\(agent.shown(w.usedPercent))").font(.system(size: 28, weight: .semibold))
+                + Text("%").font(.system(size: 15, weight: .semibold)).foregroundColor(.white.opacity(0.6)))
+                .monospacedDigit().padding(.top, 2)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.14))
+                    Capsule().fill(w.usedPercent >= 90 ? IslandColor.red : .white)
+                        .frame(width: max(4, geo.size.width * Double(agent.shown(w.usedPercent)) / 100))
+                }
+            }
+            .frame(height: 4)
+            .padding(.top, 6)
+            Text([agent.shownWord, AgentLimit(usedPercent: w.usedPercent, resetsAt: w.resetsAt).resetText(now: Date())]
+                    .compactMap { $0 }.joined(separator: " · "))
+                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).padding(.top, 7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func footer(_ limit: AgentLimit) -> some View {
+        let shares = limit.weekShares.prefix(3).map { "\($0.name) \($0.percent)%" }
+        let when = read.map { "обновлено " + (Date().timeIntervalSince($0) < 60 ? "только что" : AgentHistoryParser.ago($0, now: Date()) + " назад") }
+        return Text(([shares.isEmpty ? nil : "Неделя: " + shares.joined(separator: " · "), when].compactMap { $0 }).joined(separator: "   "))
+            .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.5)).lineLimit(1).padding(.horizontal, 6)
     }
 }
 
@@ -159,10 +259,15 @@ struct LimitArcs: View {
         HStack(spacing: 4) {
             ForEach(CodingAgent.allCases) { agent in
                 if let limit = history.limits[agent] {
-                    Button { model.agentFilter = agent; model.selectTab(.agents) } label: {
+                    Button {
+                        withAnimation(IslandModel.spring) {
+                            model.agentCard = .limits(agent)
+                            model.selectTab(.music)
+                        }
+                    } label: {
                         ZStack {
                             arc(1).stroke(.white.opacity(0.18), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                            arc(Double(limit.usedPercent) / 100)
+                            arc(Double(agent.shown(limit.usedPercent)) / 100)
                                 .stroke(limit.isAlmostOut ? IslandColor.red : .white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             AgentIcon(agent: agent, size: 15)
                         }
@@ -171,8 +276,8 @@ struct LimitArcs: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(SoftButtonStyle(corner: 17, scale: 1.06))
-                    .help("\(agent.name): занято \(limit.usedPercent)% лимита")
-                    .accessibilityLabel("\(agent.name): занято \(limit.usedPercent)% лимита")
+                    .help("\(agent.name): \(agent.shownWord) \(agent.shown(limit.usedPercent))% лимита")
+                    .accessibilityLabel("\(agent.name): \(agent.shownWord) \(agent.shown(limit.usedPercent))% лимита")
                 }
             }
         }

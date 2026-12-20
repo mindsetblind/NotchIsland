@@ -13,6 +13,8 @@ final class AgentHistoryStore: ObservableObject {
     @Published private(set) var sessions: [CodingAgent: [RecentSession]] = [:]
     /// No entry = unknown (for Claude: not logged in with `claude auth login`).
     @Published private(set) var limits: [CodingAgent: AgentLimit] = [:]
+    /// When each limit was read.
+    @Published private(set) var limitsRead: [CodingAgent: Date] = [:]
     /// The limit has just crossed 90 %.
     var onAlmostOut: ((CodingAgent, AgentLimit) -> Void)?
 
@@ -62,7 +64,10 @@ final class AgentHistoryStore: ObservableObject {
         loading = true
         Task {
             var found = await Task.detached(priority: .utility) { Self.read() }.value
-            if let live = codexLive, Date().timeIntervalSince(live.fetchedAt) < 3600 { found.limits[.codex] = live.limit }
+            if let live = codexLive, Date().timeIntervalSince(live.fetchedAt) < 3600 {
+                found.limits[.codex] = live.limit
+                found.read[.codex] = live.fetchedAt
+            }
             loading = false
             // Fresh limits arrived meanwhile.
             defer {
@@ -79,6 +84,7 @@ final class AgentHistoryStore: ObservableObject {
             if ask == .always || ask == .afterWork && worked(.codex) { updateCodexUsage() }
             if found.sessions != sessions { withAnimation(IslandModel.spring) { sessions = found.sessions } }
             if found.limits != limits { withAnimation(IslandModel.spring) { limits = found.limits } }
+            if found.read != limitsRead { limitsRead = found.read }
             for (agent, limit) in found.limits where limit.isAlmostOut {
                 // Once per window: the reset time names it.
                 let window = limit.resetsAt ?? .distantPast
@@ -198,8 +204,14 @@ final class AgentHistoryStore: ObservableObject {
         }
         sessions = [.claude: [s("1", "Редизайн острова", .done, 600), s("2", "Превью окон в Dock", .done, 90_000), s("3", "Звуки уведомлений", .interrupted, 200_000)],
                     .codex: [s("4", "Первая сессия", .done, 3000), s("5", "Вторая сессия", .failed, 180_000)]]
-        limits = [.claude: AgentLimit(usedPercent: 67, resetsAt: now.addingTimeInterval(3 * 3600)),
-                  .codex: AgentLimit(usedPercent: 86, resetsAt: now.addingTimeInterval(4 * 86400))]
+        var claude = AgentLimit(windows: [LimitWindow(minutes: 300, usedPercent: 67, resetsAt: now.addingTimeInterval(3 * 3600)),
+                                          LimitWindow(minutes: 10080, usedPercent: 32, resetsAt: now.addingTimeInterval(5 * 86400))])!
+        claude.weekShares = [("Claude Code", 77), ("Чаты", 17), ("Cowork", 6)]
+        var codex = AgentLimit(windows: [LimitWindow(minutes: 300, usedPercent: 25, resetsAt: now.addingTimeInterval(2 * 3600)),
+                                         LimitWindow(minutes: 10080, usedPercent: 86, resetsAt: now.addingTimeInterval(4 * 86400))])!
+        codex.plan = "Plus"
+        limits = [.claude: claude, .codex: codex]
+        limitsRead = [.claude: now.addingTimeInterval(-120), .codex: now.addingTimeInterval(-40)]
     }
 
     static func open(_ session: RecentSession, of agent: CodingAgent) {
@@ -221,6 +233,7 @@ final class AgentHistoryStore: ObservableObject {
         var sessions: [CodingAgent: [RecentSession]] = [:]
         var limits: [CodingAgent: AgentLimit] = [:]
         var claudeFetchedAt: Date?
+        var read: [CodingAgent: Date] = [:]
     }
 
     private nonisolated static let keep = 12
@@ -241,7 +254,10 @@ final class AgentHistoryStore: ObservableObject {
         if let usage = claudeUsage() {
             out.claudeFetchedAt = usage.fetchedAt
             // Hours-old numbers would mislead.
-            if Date().timeIntervalSince(usage.fetchedAt) < 3600 { out.limits[.claude] = usage.limit }
+            if Date().timeIntervalSince(usage.fetchedAt) < 3600 {
+                out.limits[.claude] = usage.limit
+                out.read[.claude] = usage.fetchedAt
+            }
         }
 
         let codex = home.appendingPathComponent(".codex")
@@ -257,6 +273,7 @@ final class AgentHistoryStore: ObservableObject {
             if out.limits[.codex] == nil, let limit, Date().timeIntervalSince(file.date) < 3600 {
                 // A window that has already been reset says nothing about now.
                 out.limits[.codex] = (limit.resetsAt ?? .distantFuture) > Date() ? limit : AgentLimit(usedPercent: 0, resetsAt: nil)
+                out.read[.codex] = file.date
             }
             guard threads.count < keep, let head = read(file.url, bytes: 16 * 1024, fromEnd: false),
                   !AgentHistoryParser.isCodexHelper(firstLine: head) else { continue }

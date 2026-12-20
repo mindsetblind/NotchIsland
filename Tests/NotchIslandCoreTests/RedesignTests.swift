@@ -60,7 +60,8 @@ struct AgentHistoryTests {
         """
         let tail = AgentHistoryParser.codexTail(text)
         #expect(tail.status == .done)
-        #expect(tail.limit == AgentLimit(usedPercent: 86, resetsAt: Date(timeIntervalSince1970: 200)))
+        #expect(tail.limit?.usedPercent == 86)
+        #expect(tail.limit?.resetsAt == Date(timeIntervalSince1970: 200))
         #expect(AgentHistoryParser.codexTail("broken {").status == nil)
     }
 
