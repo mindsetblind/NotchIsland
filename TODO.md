@@ -110,6 +110,15 @@
 - [x] `NSAppleScript` для Finder запускается на произвольной фоновой очереди — `Sources/NotchIsland/PetAssistant.swift:246`. Помощник удалён.
 - [ ] Заметки релиза вставляются в CDATA без экранирования — `release.sh:43`.
 
+### Из ревью 1.9 (2026-12-20)
+
+14 дефектов NI-01…NI-14 и проглатывание свайпа исправлены, тесты в `ReportedBugsTests.swift`. Осталось:
+
+- [ ] Публичная сборка подписана ad hoc — `package.sh:26`. Нужны Developer ID и нотариальное заверение (платная программа Apple Developer).
+- [ ] Токен Portal лежит в UserDefaults — `Sources/NotchIsland/AppSettings.swift:202`. Переносить в Keychain вместе с Developer ID: при подписи ad hoc macOS может заново спрашивать доступ после обновления.
+- [ ] Проверить, что Sparkle отклоняет обновление с неверной подписью (ключ `SUPublicEDKey` в `Info.plist` есть).
+- [ ] `UsageLog.prune` хранит 121 день вместо 120 — `Sources/NotchIslandCore/UsageLog.swift:39`. На работу не влияет.
+
 ### Оптимизация
 
 - [x] **Икосаэдр рендерится 30 кадров/с постоянно** — `Sources/NotchIsland/IcosaPet.swift:726`.
