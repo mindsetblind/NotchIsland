@@ -182,10 +182,14 @@ public final class ActivityCoordinator<Payload: Equatable>: ObservableObject {
             let shownFor = t.timeIntervalSince(shown.since)
             if p >= shown.priority + preemptMargin && shownFor >= minimumDisplay {
                 // Interrupt: the current alert goes back to the queue with the time it had left.
-                var back = shown
-                back.duration = max(1.5, (shown.expiresAt ?? t).timeIntervalSince(t))
-                back.expiresAt = nil
-                queue.append(back)
+                // Unless its time is already up and only the timer is late.
+                let left = (shown.expiresAt ?? t).timeIntervalSince(t)
+                if left > 0 {
+                    var back = shown
+                    back.duration = max(1.5, left)
+                    back.expiresAt = nil
+                    queue.append(back)
+                }
                 show(item)
             } else {
                 queue.append(item)

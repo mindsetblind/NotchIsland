@@ -31,11 +31,10 @@ public struct IslandSwipe: Equatable, Sendable {
                 axis = .vertical
                 self.dy = 0   // the volume starts from here, without a jump
             }
-            return nil
         }
         switch axis {
         case .sideways:
-            guard !done, abs(self.dx) >= Self.trackDistance else { return nil }
+            guard !done, abs(self.dx) >= Self.trackDistance - 0.001 else { return nil }
             done = true
             return self.dx < 0 ? .next : .previous
         case .vertical:

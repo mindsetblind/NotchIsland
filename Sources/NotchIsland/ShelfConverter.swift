@@ -14,17 +14,20 @@ enum ShelfConverter {
         let base = url.deletingPathExtension()
         // Pages of a PDF: a folder, unless there is just one.
         if ConvertFormat.source(extension: url.pathExtension) == .pdf, format != .txt {
-            return try await Task.detached(priority: .userInitiated) { try pages(of: url, base: base, format) }.value
+            return try await Task.detached(priority: .userInitiated) { try await pages(of: url, base: base, format) }.value
         }
-        let out = FreeName.url(base, format.rawValue)
-        do {
-            try await write(url, to: out, format)
-            guard FileManager.default.fileExists(atPath: out.path) else { throw ShelfTool.Failure.failed }
-            return out
-        } catch {
-            try? FileManager.default.removeItem(at: out)   // no half-written files
-            throw error
-        }
+        return try await deliver(beside: url, as: base, format.rawValue) { try await write(url, to: $0, format) }
+    }
+
+    /// Makes the file in a private folder on the same disk and only then gives it a free name next to the
+    /// original: no half-written files, and two jobs at once can't take the same name.
+    static func deliver(beside url: URL, as base: URL, _ ext: String, make: (URL) async throws -> Void) async throws -> URL {
+        let room = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+        defer { try? FileManager.default.removeItem(at: room) }
+        let made = room.appendingPathComponent(base.lastPathComponent + (ext.isEmpty ? "" : "." + ext))
+        try await make(made)
+        guard FileManager.default.fileExists(atPath: made.path) else { throw ShelfTool.Failure.failed }
+        return try FreeName.place(made, as: base, ext)
     }
 
     private static func write(_ url: URL, to out: URL, _ format: ConvertFormat) async throws {
@@ -97,11 +100,10 @@ enum ShelfConverter {
         try save(cg, to: out, .png)
     }
 
-    private static func pages(of url: URL, base: URL, _ format: ConvertFormat) throws -> URL {
+    private static func pages(of url: URL, base: URL, _ format: ConvertFormat) async throws -> URL {
         guard let doc = PDFDocument(url: url), !doc.isLocked, doc.pageCount > 0 else { throw ShelfTool.Failure.unreadable }
         let many = doc.pageCount > 1
-        let out = FreeName.url(many ? URL(fileURLWithPath: base.path + " " + format.title) : base, many ? "" : format.rawValue)
-        do {
+        return try await deliver(beside: url, as: many ? URL(fileURLWithPath: base.path + " " + format.title) : base, many ? "" : format.rawValue) { out in
             if many { try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false) }
             let digits = String(doc.pageCount).count
             for i in 0..<doc.pageCount {
@@ -120,10 +122,6 @@ enum ShelfConverter {
                     try save(cg, to: many ? out.appendingPathComponent(name) : out, format == .png ? .png : .jpeg)
                 }
             }
-            return out
-        } catch {
-            try? FileManager.default.removeItem(at: out)
-            throw error
         }
     }
 
