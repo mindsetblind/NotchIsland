@@ -62,6 +62,13 @@ struct HomeTab: View {
 
 // MARK: - Limits
 
+extension CodingAgent {
+    /// Each AI the way its own app counts: Claude what is used, Codex what is left.
+    var countsLeft: Bool { self == .codex }
+    func shown(_ used: Int) -> Int { countsLeft ? 100 - used : used }
+    var shownWord: String { countsLeft ? "осталось" : "занято" }
+}
+
 /// One AI: how much of its tightest limit is used. A click lists its recent sessions.
 private struct LimitTile: View {
     let agent: CodingAgent
@@ -80,19 +87,19 @@ private struct LimitTile: View {
                 }
                 Spacer(minLength: 0)
                 if let limit {
-                    (Text("\(limit.usedPercent)").font(.system(size: 34, weight: .semibold))
+                    (Text("\(agent.shown(limit.usedPercent))").font(.system(size: 34, weight: .semibold))
                         + Text("%").font(.system(size: 18, weight: .semibold)).foregroundColor(.white.opacity(0.6)))
                         .monospacedDigit()
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule().fill(.white.opacity(0.14))
                             Capsule().fill(limit.isAlmostOut ? IslandColor.red : .white)
-                                .frame(width: max(4, geo.size.width * Double(limit.usedPercent) / 100))
+                                .frame(width: max(4, geo.size.width * Double(agent.shown(limit.usedPercent)) / 100))
                         }
                     }
                     .frame(height: 4)
                     .padding(.top, 10)
-                    Text([limit.isOut ? "закончился" : "занято", limit.resetText(now: Date())].compactMap { $0 }.joined(separator: " · "))
+                    Text([limit.isOut ? "закончился" : agent.shownWord, limit.resetText(now: Date())].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 12)).foregroundStyle(.white.opacity(0.62)).lineLimit(1)
                         .padding(.top, 8)
                 } else if let latest {
@@ -161,7 +168,7 @@ private struct LimitsCard: View {
                 footer(limit)
             } else {
                 Spacer(minLength: 0)
-                Text(limit == nil ? "Лимит пока неизвестен" : "Занято \(limit!.usedPercent)%")
+                Text(limit == nil ? "Лимит пока неизвестен" : "\(agent.shownWord.capitalized) \(agent.shown(limit!.usedPercent))%")
                     .font(.system(size: 13)).foregroundStyle(.white.opacity(0.62)).frame(maxWidth: .infinity)
                 Spacer(minLength: 0)
             }
@@ -174,19 +181,20 @@ private struct LimitsCard: View {
     private func column(_ w: LimitWindow) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(w.title).font(.system(size: 12)).foregroundStyle(.white.opacity(0.62)).lineLimit(1)
-            (Text("\(w.usedPercent)").font(.system(size: 28, weight: .semibold))
+            (Text("\(agent.shown(w.usedPercent))").font(.system(size: 28, weight: .semibold))
                 + Text("%").font(.system(size: 15, weight: .semibold)).foregroundColor(.white.opacity(0.6)))
                 .monospacedDigit().padding(.top, 2)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.14))
                     Capsule().fill(w.usedPercent >= 90 ? IslandColor.red : .white)
-                        .frame(width: max(4, geo.size.width * Double(w.usedPercent) / 100))
+                        .frame(width: max(4, geo.size.width * Double(agent.shown(w.usedPercent)) / 100))
                 }
             }
             .frame(height: 4)
             .padding(.top, 6)
-            Text(AgentLimit(usedPercent: w.usedPercent, resetsAt: w.resetsAt).resetText(now: Date()) ?? " ")
+            Text([agent.shownWord, AgentLimit(usedPercent: w.usedPercent, resetsAt: w.resetsAt).resetText(now: Date())]
+                    .compactMap { $0 }.joined(separator: " · "))
                 .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).padding(.top, 7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -259,7 +267,7 @@ struct LimitArcs: View {
                     } label: {
                         ZStack {
                             arc(1).stroke(.white.opacity(0.18), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                            arc(Double(limit.usedPercent) / 100)
+                            arc(Double(agent.shown(limit.usedPercent)) / 100)
                                 .stroke(limit.isAlmostOut ? IslandColor.red : .white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             AgentIcon(agent: agent, size: 15)
                         }
@@ -268,8 +276,8 @@ struct LimitArcs: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(SoftButtonStyle(corner: 17, scale: 1.06))
-                    .help("\(agent.name): занято \(limit.usedPercent)% лимита")
-                    .accessibilityLabel("\(agent.name): занято \(limit.usedPercent)% лимита")
+                    .help("\(agent.name): \(agent.shownWord) \(agent.shown(limit.usedPercent))% лимита")
+                    .accessibilityLabel("\(agent.name): \(agent.shownWord) \(agent.shown(limit.usedPercent))% лимита")
                 }
             }
         }
