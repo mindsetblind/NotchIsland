@@ -37,6 +37,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// the row is already at its end in that direction, the gesture switches tabs (`tabs`).
     private enum SwipeMode { case undecided, tabs, pass }
     private var swipeMode = SwipeMode.undecided
+    /// Fingers going up or down over a sideways row: it scrolls sideways instead, momentum included.
+    private var swipeTurned = false
 
     /// A swipe that began over the collapsed island; nil between gestures.
     private var islandSwipe: IslandSwipe?
@@ -63,11 +65,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Trackpad swipe → neighbouring tab, once per gesture. Returns the event to deliver (nil = swallowed).
     private func handleSwipe(_ event: NSEvent) -> NSEvent? {
-        guard event.hasPreciseScrollingDeltas else { return event }
+        guard event.hasPreciseScrollingDeltas else {
+            // A mouse wheel only turns up and down: over a sideways row it moves the row.
+            guard model.state == .expanded, abs(event.scrollingDeltaX) < abs(event.scrollingDeltaY),
+                  sidewaysRow(at: event.locationInWindow) != nil else { return event }
+            return Self.turned(event)
+        }
         if !model.isExpanded || islandSwipe != nil { return handleCollapsedSwipe(event) }
         guard model.state == .expanded else { return event }
         if event.phase == .began {
-            swipeDX = 0; swipeDY = 0; swipeDone = false; swipeMode = .undecided
+            swipeDX = 0; swipeDY = 0; swipeDone = false; swipeMode = .undecided; swipeTurned = false
             swipeRow = sidewaysRow(at: event.locationInWindow)
         }
         if event.phase == .began || event.phase == .changed {
@@ -80,13 +87,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // Fingers left = the row's content moves left = it needs room to scroll forward.
                 let rowCanMove = finger < 0 ? row.canForward : row.canBack
                 swipeMode = sideways && !rowCanMove ? .tabs : .pass
+                swipeTurned = abs(swipeDY) > 1.5 * abs(swipeDX)
             }
             if swipeMode != .pass, !swipeDone, abs(swipeDX) > 40, sideways {
                 swipeDone = true
                 model.selectAdjacentTab(finger < 0 ? 1 : -1)
             }
         }
-        if swipeMode == .pass { return event }
+        if swipeMode == .pass { return swipeTurned ? Self.turned(event) : event }
         // Over a row the scroll view still gets the gesture's phases (so it never sticks mid-bounce),
         // just without movement, until it's clear the swipe is meant for it.
         if swipeRow != nil { return Self.withoutMovement(event) }
@@ -108,6 +116,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             view = v.superview
         }
         return nil
+    }
+
+    /// The same scroll with up/down as left/right: down shows what comes next.
+    private static func turned(_ event: NSEvent) -> NSEvent? {
+        guard let cg = event.cgEvent?.copy() else { return event }
+        for (v, h) in [(CGEventField.scrollWheelEventDeltaAxis1, CGEventField.scrollWheelEventDeltaAxis2),
+                       (.scrollWheelEventPointDeltaAxis1, .scrollWheelEventPointDeltaAxis2)] {
+            cg.setIntegerValueField(h, value: cg.getIntegerValueField(v))
+            cg.setIntegerValueField(v, value: 0)
+        }
+        cg.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: cg.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1))
+        cg.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: 0)
+        return NSEvent(cgEvent: cg) ?? event
     }
 
     private static func withoutMovement(_ event: NSEvent) -> NSEvent? {
