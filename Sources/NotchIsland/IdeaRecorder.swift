@@ -344,11 +344,13 @@ enum AudioDevice {
 /// Sing here: tempo and metronome, then the running take.
 struct IdeaCard: View {
     @ObservedObject var recorder = IdeaRecorder.shared
+    @ObservedObject var sampler = MacSampler.shared
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
         VStack(spacing: 8) {
             switch recorder.phase {
+            case _ where sampler.isRecording: sampling
             case .recording: running
             case .working:
                 SpinnerView(color: .white).frame(width: 22, height: 22)
@@ -362,18 +364,26 @@ struct IdeaCard: View {
     }
 
     @ViewBuilder private var ready: some View {
-        Button { recorder.start() } label: {
-            VStack(spacing: 7) {
-                Image(systemName: "mic.fill").font(.system(size: 20))
-                    .frame(width: 52, height: 52).background(.white.opacity(0.1), in: Circle())
-                Text("Напеть").font(.system(size: 13, weight: .semibold))
+        HStack(spacing: 6) {
+            big("mic.fill", "Напеть") { recorder.start() }
+                .disabled(recorder.phase == .asking)
+                .opacity(recorder.phase == .asking ? 0.5 : 1)
+                .help("Напой или насвисти мелодию, на полку лягут запись и MIDI")
+            if MacSampler.isAvailable {
+                big("speaker.wave.2.fill", "Звук Mac") { sampler.start() }
+                    .disabled(recorder.phase != .idle)
+                    .help("Записать то, что играет на Mac: Spotify, браузер, что угодно. Ляжет на полку сэмплом")
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(SoftButtonStyle(corner: 16))
-        .disabled(recorder.phase == .asking)
-        .opacity(recorder.phase == .asking ? 0.5 : 1)
-        .help("Напой или насвисти мелодию, на полку лягут запись и MIDI")
+        if sampler.noAccess {
+            Button("Разрешить запись звука") {
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!)
+            }
+            .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(IslandColor.yellow)
+            .help("Если ничего не играло, просто запиши ещё раз")
+        } else if let problem = sampler.problem {
+            Text(problem).font(.system(size: 11)).foregroundStyle(IslandColor.yellow)
+        }
         if recorder.noAccess {
             Button("Разрешить микрофон") {
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
@@ -396,6 +406,36 @@ struct IdeaCard: View {
             step("plus", 1)
         }
         .foregroundStyle(.white.opacity(0.85))
+    }
+
+    private func big(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 17))
+                    .frame(width: 44, height: 44).background(.white.opacity(0.1), in: Circle())
+                Text(title).font(.system(size: 11.5, weight: .semibold)).lineLimit(1).fixedSize()
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SoftButtonStyle(corner: 14))
+    }
+
+    /// What the Mac plays, going onto the shelf.
+    private var sampling: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30)) { _ in
+            VStack(spacing: 10) {
+                Circle().fill(IslandColor.red).frame(width: 14, height: 14)
+                    .scaleEffect(1 + min(2.4, CGFloat(sampler.level) * 3))
+                    .frame(height: 52)
+                Text(AudioFacts.clock(sampler.time)).font(.system(size: 12.5, weight: .medium).monospacedDigit())
+                Text("Звук Mac").font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
+                HStack(spacing: 10) {
+                    IconButton(systemName: "xmark", size: 12) { sampler.cancel() }.help("Не сохранять").accessibilityLabel("Не сохранять")
+                    IconButton(systemName: "stop.fill", size: 15) { sampler.finish() }.help("Готово").accessibilityLabel("Готово")
+                }
+            }
+        }
     }
 
     /// ‹ Am ›: arrows walk the tonic (past B comes "as sung"), a click on the name swaps minor and major.
