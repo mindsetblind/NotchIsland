@@ -230,6 +230,26 @@ enum AudioCheck {
         guard let i = args.firstIndex(of: "--audio-check"), i + 2 < args.count,
               let list = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { return }
         var out = ""
+        // `--fit <tempo> <key>`: each brought there, then studied again.
+        if let f = args.firstIndex(of: "--fit"), f + 2 < args.count, let tempo = Double(args[f + 1]) {
+            for path in list.split(separator: "\n").map(String.init) {
+                let url = URL(fileURLWithPath: path)
+                var done = false
+                Task {
+                    do {
+                        let made = try await SampleStretch.fit(url, toTempo: tempo, toKey: AudioAnalysis.Key(name: args[f + 2]))
+                        let before = ShelfAudio.read(url, trustFile: false), after = ShelfAudio.read(made, trustFile: false)
+                        let pitch = { (u: URL) in ShelfAudio.samples(u).flatMap { SampleFit.pitch($0.0, rate: $0.1) }.map { String(format: "%.2f", $0) } ?? "-" }
+                        out += "\(url.lastPathComponent)\t\(before?.line ?? "-") \(String(format: "%.3f", before?.length ?? 0)) note \(pitch(url))"
+                            + "\t→ \(made.lastPathComponent)\t\(after?.line ?? "-") \(String(format: "%.3f", after?.length ?? 0)) note \(pitch(made))\n"
+                    } catch { out += "\(url.lastPathComponent)\t\(error.localizedDescription)\n" }
+                    done = true
+                }
+                while !done { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            }
+            try? out.write(toFile: args[i + 2], atomically: true, encoding: .utf8)
+            exit(0)
+        }
         // `--notes`: the melody instead.
         if args.contains("--notes") {
             for path in list.split(separator: "\n").map(String.init) {
