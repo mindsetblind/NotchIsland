@@ -520,7 +520,18 @@ enum TabsCapture {
         model.showVolumeForSnapshots(false)
         model.setHoverHint(true)
         shot("small-music-hover")
+        model.setOverMic(true)
+        Microphone.shared.fillForSnapshots(["Discord"], off: false)
+        shot("mic-hover")
+        model.setOverMic(false)
         model.setHoverHint(false)
+        shot("mic-music")
+        Microphone.shared.fillForSnapshots(["Discord"], off: true)
+        shot("mic-music-off")
+        model.setMenuRoom(0)
+        shot("mic-menu-long")
+        model.setMenuRoom(.infinity)
+        Microphone.shared.fillForSnapshots([], off: false)
         model.claude.fillForSnapshots()
         model.claude.dismissPermissionsForSnapshots()
         shot("small-music-agent")
@@ -534,6 +545,11 @@ enum TabsCapture {
         model.claude.fillForSnapshots(waiting: false)
         model.claude.dismissPermissionsForSnapshots()
         shot("small-agent")
+        Microphone.shared.fillForSnapshots(["Discord"], off: false)
+        model.setOverMic(true)
+        model.setOverMic(false)
+        shot("mic-agent")
+        Microphone.shared.fillForSnapshots([], off: false)
         model.claude.fillForSnapshots(waiting: false, agent: .codex)
         model.claude.dismissPermissionsForSnapshots()
         shot("small-codex")
@@ -549,7 +565,7 @@ enum TabsCapture {
 
         // The pet's newer moods, big and as beside the notch.
         let island = window.contentView!
-        let moods: [PetMood] = [.dancing, .raving, .petted, .loving, .waking]
+        let moods: [PetMood] = [.hushed, .dancing, .raving, .petted, .loving, .waking]
         window.contentView = NSHostingView(rootView: VStack(spacing: 30) {
             HStack(spacing: 20) { ForEach(Array(moods.enumerated()), id: \.offset) { PetFace(mood: $1, size: 70) } }
             HStack(spacing: 20) { ForEach(Array(moods.enumerated()), id: \.offset) { PetView(mood: $1).frame(width: 112) } }
@@ -566,6 +582,12 @@ enum TabsCapture {
         shot("home-agents")
         model.claude.clearForSnapshots()
         shot("home-quiet")
+        model.setHovering(false)
+        Microphone.shared.fillForSnapshots(["Discord"], off: true)
+        shot("mic-idle-off")
+        model.setHovering(true)
+        shot("mic-open-off")
+        Microphone.shared.fillForSnapshots([], off: false)
         for (name, card) in [("claude", IslandModel.AgentCard.limits(.claude)), ("codex", .limits(.codex)), ("sessions", .sessions(.codex))] {
             model.agentCard = card
             shot("home-limits-\(name)")

@@ -12,7 +12,7 @@ enum UsageEvent: String, CaseIterable {
     // Files
     case shelfAdded, shelfConverted, airDrop, portalReceived
     // Tools
-    case colorPicked, cleaningStarted, homeOpened, lampToggled, speakerConnected
+    case colorPicked, cleaningStarted, homeOpened, lampToggled, speakerConnected, micSwitched
     // Clipboard
     case clipboardCopied, clipboardSearchOpened
     // Pet
@@ -31,7 +31,7 @@ enum UsageEvent: String, CaseIterable {
              .tabClipboard, .tabAgents, .tabTools: return .island
         case .musicControl, .playlistOpened, .trackChosen, .musicWeekOpened: return .music
         case .shelfAdded, .shelfConverted, .airDrop, .portalReceived: return .files
-        case .colorPicked, .cleaningStarted, .homeOpened, .lampToggled, .speakerConnected: return .tools
+        case .colorPicked, .cleaningStarted, .homeOpened, .lampToggled, .speakerConnected, .micSwitched: return .tools
         case .clipboardCopied, .clipboardSearchOpened: return .clipboard
         case .catPetted, .catSkinChanged: return .pet
         case .agentPermissionAnswered: return .agents
@@ -62,6 +62,7 @@ enum UsageEvent: String, CaseIterable {
         case .homeOpened: return "Открыл «Дом»"
         case .lampToggled: return "Управлял лампой"
         case .speakerConnected: return "Звук на Станцию"
+        case .micSwitched: return "Выключал микрофон"
         case .clipboardCopied: return "Скопировал из истории буфера"
         case .clipboardSearchOpened: return "Поиск по буферу (⌃⌥V)"
         case .catPetted: return "Погладил кота"

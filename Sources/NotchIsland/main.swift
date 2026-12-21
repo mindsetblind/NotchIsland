@@ -154,6 +154,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var screenChoiceObserver: Any?
     /// ⌃⌥V: clipboard history search (opt-in, see Settings).
     private var clipboardKey: HotKey?
+    private var micKey: HotKey?
+    private var micKeyObserver: Any?
     private var clipboardKeyObserver: Any?
     /// Space = play/pause, but only while the pointer is on the open island's Home tab.
     private var spaceKey: HotKey?
@@ -234,6 +236,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         : nil
                 }
             }
+        micKeyObserver = AppSettings.shared.$micHotKey.combineLatest(AppSettings.shared.$micSwitch).sink { [weak self] key, on in
+            MainActor.assumeIsolated {
+                guard let self, (key && on) != (self.micKey != nil) else { return }
+                self.micKey = key && on
+                    ? HotKey(keyCode: kVK_ANSI_M, modifiers: controlKey | optionKey) { MainActor.assumeIsolated { Microphone.shared.toggle() } }
+                    : nil
+            }
+        }
         DeskWidgetController.shared.start(model: model)
         PortalEffectController.shared.islandScreen = { [weak self] in self?.screen }
         model.islandScreenRect = { [weak self] in
@@ -247,7 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self, !self.model.isExpanded, !self.model.fileDragActive,
                       self.model.state != .permission,
                       self.islandRect(padding: 8).contains(NSEvent.mouseLocation) else { return false }
-                self.model.openFromClick()
+                if self.isOverMic(NSEvent.mouseLocation) { Microphone.shared.toggle() } else { self.model.openFromClick() }
                 return true
             }
             return consumed ? nil : event
@@ -332,6 +342,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.orderFrontRegardless()
     }
 
+    /// Not left switched off for a reason nobody remembers.
+    func applicationWillTerminate(_ notification: Notification) {
+        Microphone.shared.restore()
+    }
+
     @objc private func systemDidWake() {
         layoutPanel()
         panel.orderFrontRegardless()
@@ -376,7 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updatePetGaze(mouse: NSPoint, screen: NSScreen) {
         guard model.showsPet, !model.isExpanded else { return model.setPetGaze(nil) }
         // The face sits in the middle of the right ear, whose width depends on the current state.
-        let rightEdge = model.islandShift + model.size(for: model.state).width / 2
+        let rightEdge = model.islandShift + model.size(for: model.state).width / 2 - model.micWidth(model.state)
         // At rest the cat is centred in its ear; in other states the ear content starts after a gap.
         let earStart = model.notchSize.width / 2 + (model.state == .idle ? 0 : EarsLayout<EmptyView, EmptyView>.notchGap)
         let faceX = screen.frame.midX + (earStart + rightEdge) / 2
@@ -402,6 +417,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return ScreenPlacement.islandRect(size: model.islandSize, padding: pad, on: screenInfo, shift: model.islandShift)
     }
 
+    /// The microphone sits at the island's right end; hovering widens the island evenly on both sides.
+    private func isOverMic(_ mouse: NSPoint) -> Bool {
+        let width = model.micWidth(model.state)
+        guard width > 0, let info = screenInfo else { return false }
+        let right = info.frame.midX + model.islandShift + model.size(for: model.state).width / 2
+        return mouse.x >= right - width && mouse.x <= right + 11 && mouse.y >= info.frame.maxY - model.notchSize.height
+    }
+
     private func trackMouse() {
         let mouse = NSEvent.mouseLocation
         followMouseToAnotherDisplay(mouse)
@@ -424,6 +447,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let inside = islandRect(padding: model.isExpanded ? 4 : 8).contains(mouse)
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
         pointerOnIsland = inside
+        let overMic = inside && isOverMic(mouse)
+        model.setOverMic(overMic)
 
         let now = Date()
         let opensOnHover = AppSettings.shared.openMode == .hover
@@ -434,7 +459,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // "Click" mode: hover only lifts the island (a click opens it, see the mouse-down monitor).
                 // "Hover" mode: it opens after resting on it briefly.
                 model.setHoverHint(true)
-                if enteredAt == nil { enteredAt = now }
+                // On the microphone it waits for a click instead of opening.
+                if enteredAt == nil || overMic { enteredAt = now }
                 if opensOnHover, islandSwipe == nil, now.timeIntervalSince(enteredAt!) > 0.15 { Usage.track(.islandOpenedHover); model.setHovering(true) }
             }
         } else {
@@ -469,6 +495,7 @@ MainActor.assumeIsolated {
     TabsCapture.runIfRequested()
     ConvertCheck.runIfRequested()
     AudioCheck.runIfRequested()
+    Microphone.checkIfRequested()
     GazeBenchmark.runIfRequested()
     GlowBenchmark.runIfRequested()
     StatesBenchmark.runIfRequested()

@@ -103,10 +103,8 @@ struct IslandView: View {
     @ViewBuilder private var content: some View {
         switch model.state {
         case .idle:
-            if model.showsPet {
-                PetEarView(model: model)
-                    .frame(width: model.size(for: .idle).width, height: model.notchSize.height)
-                    .transition(.islandContent(scale: 0.8))
+            if model.showsPet || model.micWidth(.idle) > 0 {
+                compact(.idle) { PetEarView(model: model) }
             } else {
                 Color.clear
             }
@@ -157,7 +155,10 @@ struct CompactIsland<Ears: View>: View {
         let s = model.size(for: state)
         let line = model.compactLine(state)
         VStack(spacing: 0) {
-            ears.frame(height: model.notchSize.height)
+            HStack(spacing: 0) {
+                ears.frame(height: model.notchSize.height)
+                if model.micWidth(state) > 0 { MicEar(model: model).transition(.opacity) }
+            }
             if let line, let level = line.level {
                 VolumeLine(level: level, color: line.color)
                     .padding(.horizontal, 20)
@@ -304,9 +305,11 @@ struct PetEarView: View {
         // is centred in it — its whiskers already keep clear of the notch edge.
         HStack(spacing: 0) {
             Spacer().frame(width: model.notchSize.width)
-            PetView(mood: model.petMood, size: 17, gaze: model.petGaze, accessories: model.petAccessories,
-                    extras: PetExtras(agents: model.petAgents, workers: model.claude.workingAgents, entrance: PetEntrance.once(), easterEgg: true))
-                .frame(maxWidth: .infinity)
+            if model.showsPet {
+                PetView(mood: model.petMood, size: 17, gaze: model.petGaze, accessories: model.petAccessories,
+                        extras: PetExtras(agents: model.petAgents, workers: model.claude.workingAgents, entrance: PetEntrance.once(), easterEgg: true))
+                    .frame(width: IslandModel.petEar)
+            }
         }
         .frame(height: model.notchSize.height)
     }
@@ -345,6 +348,7 @@ struct ExpandedView: View {
                             .help("Музыка за неделю")
                             .accessibilityLabel("Музыка за неделю")
                     }
+                    MicHeaderButton()
                     IconButton(systemName: "gearshape", size: 12) { model.openSettings() }
                         .foregroundStyle(.white.opacity(0.6))
                         .help("Настройки")
@@ -392,6 +396,21 @@ struct ExpandedView: View {
                     .padding(.bottom, IslandModel.contentBottom)
                     .transition(.islandContent(scale: 0.96))
             }
+        }
+    }
+}
+
+/// The microphone while the island is open; same as `MicEar` beside the notch.
+private struct MicHeaderButton: View {
+    @ObservedObject private var mic = Microphone.shared
+
+    var body: some View {
+        if mic.off || !mic.listeners.isEmpty {
+            let label = mic.off ? "Включить микрофон" : "Выключить микрофон"
+            IconButton(systemName: mic.off ? "mic.slash.fill" : "mic.fill", size: 12) { mic.toggle() }
+                .foregroundStyle(mic.off ? Color(nsColor: .systemRed) : .white.opacity(0.6))
+                .help(label)
+                .accessibilityLabel(label)
         }
     }
 }

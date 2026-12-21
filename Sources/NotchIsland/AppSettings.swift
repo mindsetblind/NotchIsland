@@ -109,6 +109,9 @@ final class AppSettings: ObservableObject {
     @Published var ideaTempo: Int { didSet { save(ideaTempo, "ideaTempo") } }
     /// The line being sung (asks lrclib.net, so off until turned on).
     @Published var showLyrics: Bool { didSet { save(showLyrics, "showLyrics") } }
+    /// The microphone beside the notch while an app listens, and its key.
+    @Published var micSwitch: Bool { didSet { save(micSwitch, "micSwitch") } }
+    @Published var micHotKey: Bool { didSet { save(micHotKey, "micHotKey") } }
     /// "Лимит почти кончился" at 90 %.
     @Published var agentLimitAlert: Bool { didSet { save(agentLimitAlert, "agentLimitAlert") } }
     /// Picture shown instead of a cover that hasn't loaded (user's choice, else the bundled one).
@@ -146,6 +149,8 @@ final class AppSettings: ObservableObject {
         ideaMetronome = bool("ideaMetronome", true)
         ideaTempo = d.object(forKey: "ideaTempo") as? Int ?? 140
         showLyrics = bool("showLyrics", false)
+        micSwitch = bool("micSwitch", true)
+        micHotKey = bool("micHotKey", true)
         agentLimitAlert = bool("agentLimitAlert", true)
         deskWidget = bool("deskWidget", false)
         usageStats = bool("usageStats", true)
