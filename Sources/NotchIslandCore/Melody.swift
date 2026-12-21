@@ -201,6 +201,33 @@ public enum Melody {
         return AudioAnalysis.key(chroma: chroma.map { $0.squareRoot() })
     }
 
+    /// Puts a hummed tune into a chosen key. A voice is often a little off as a whole, so it first finds
+    /// the shift (under half a semitone) that brings most of the singing onto the scale, then moves every
+    /// note to the nearest step of it. Keeps the octave and the shape: what is left is touch-up work.
+    public static func fitted(_ notes: [MelodyNote], to key: AudioAnalysis.Key) -> [MelodyNote] {
+        let scale = key.isMinor == true ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11]
+        func nearest(_ x: Double) -> Int {
+            let low = Int(floor(x)) - 2
+            return (low...low + 4).filter { scale.contains((($0 - key.tonic) % 12 + 12) % 12) }
+                .min { abs(Double($0) - x) < abs(Double($1) - x) } ?? Int(x.rounded())
+        }
+        func miss(_ shift: Double) -> Double {
+            notes.reduce(0) { $0 + $1.length * abs($1.exact + shift - Double(nearest($1.exact + shift))) }
+        }
+        // Smallest shift first, so a voice already in tune stays where it is.
+        let shifts = (0...9).flatMap { i -> [Double] in i == 0 ? [0] : [Double(i) * 0.05, -Double(i) * 0.05] }
+        var best = 0.0, least = miss(0)
+        for shift in shifts.dropFirst() where miss(shift) < least - 0.02 * notes.reduce(0, { $0 + $1.length }) {
+            best = shift; least = miss(shift)
+        }
+        return notes.map { n in
+            var n = n
+            n.pitch = nearest(n.exact + best)
+            n.exact = Double(n.pitch)
+            return n
+        }
+    }
+
     /// Moves what is out of the scale to its nearest step.
     public static func inKey(_ notes: [MelodyNote], _ key: AudioAnalysis.Key) -> [MelodyNote] {
         let scale = key.isMinor == true ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11]

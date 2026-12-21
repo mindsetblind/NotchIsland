@@ -23,6 +23,7 @@ final class IdeaRecorder: ObservableObject {
     private(set) var origin: TimeInterval = 0
     private(set) var tempo = 140.0
     private(set) var counted = false
+    private(set) var key: AudioAnalysis.Key?
     private var take: Take?
 
     /// The island stays open meanwhile.
@@ -50,6 +51,7 @@ final class IdeaRecorder: ObservableObject {
             let settings = AppSettings.shared
             tempo = Double(settings.ideaTempo)
             counted = settings.ideaMetronome
+            key = settings.ideaKey
             let new = Take()
             do {
                 origin = try await new.start(tempo: counted ? tempo : nil)
@@ -86,11 +88,11 @@ final class IdeaRecorder: ObservableObject {
         guard phase == .recording, let take else { return cancel() }
         phase = .working
         self.take = nil
-        let tempo = tempo, counted = counted
+        let tempo = tempo, counted = counted, key = key
         Task {
             let result = await Task.detached(priority: .userInitiated) { () -> Result<[URL], Error> in
                 let (samples, rate) = take.stop()
-                return Result { try Self.save(samples, rate: rate, tempo: tempo, counted: counted) }
+                return Result { try Self.save(samples, rate: rate, tempo: tempo, counted: counted, key: key) }
             }.value
             phase = .idle
             onStop?()
@@ -122,7 +124,7 @@ final class IdeaRecorder: ObservableObject {
         }
     }
 
-    nonisolated static func save(_ samples: [Float], rate: Double, tempo: Double, counted: Bool, in folder: URL = folder) throws -> [URL] {
+    nonisolated static func save(_ samples: [Float], rate: Double, tempo: Double, counted: Bool, key: AudioAnalysis.Key? = nil, in folder: URL = folder) throws -> [URL] {
         guard Double(samples.count) > rate * 0.4 else { throw Failure.empty }
         let peak = samples.reduce(0) { max($0, abs($1)) }
         guard peak > 0.0005 else { throw Failure.silent }
@@ -130,12 +132,12 @@ final class IdeaRecorder: ObservableObject {
         var n = 1
         let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         while taken.contains(where: { $0.hasPrefix("Идея \(n) ") || $0.hasPrefix("Идея \(n).") }) { n += 1 }
-        let name = "Идея \(n)" + (counted ? " \(Int(tempo)) BPM" : "")
+        let name = "Идея \(n)" + (counted ? " \(Int(tempo)) BPM" : "") + (key.map { " " + $0.name } ?? "")
         let sound = folder.appendingPathComponent(name + ".wav")
         // Laptop microphones are quiet.
         let gain = min(12, 0.89 / peak)
         try write(samples.map { $0 * gain }, rate: rate, to: sound)
-        guard let midi = notes(samples, rate: rate, tempo: tempo, onGrid: counted) else { return [sound] }
+        guard let midi = notes(samples, rate: rate, tempo: tempo, onGrid: counted, key: key) else { return [sound] }
         let file = folder.appendingPathComponent(name + ".mid")
         try midi.data.write(to: file)
         return [sound, file]
@@ -154,7 +156,7 @@ final class IdeaRecorder: ObservableObject {
     }
 
     /// nil = nothing like a melody in there.
-    nonisolated static func notes(_ samples: [Float], rate: Double, tempo: Double, onGrid: Bool) -> MIDINotes? {
+    nonisolated static func notes(_ samples: [Float], rate: Double, tempo: Double, onGrid: Bool, key: AudioAnalysis.Key? = nil) -> MIDINotes? {
         // Half the usual rate is plenty for a voice and four times quicker.
         let step = max(1, Int((rate / 22050).rounded()))
         var small = samples
@@ -167,6 +169,7 @@ final class IdeaRecorder: ObservableObject {
         }
         var found = Melody.inBeats(Melody.notes(in: small, rate: rate / Double(step)), tempo: tempo)
         guard let first = found.first else { return nil }
+        if let key { found = Melody.fitted(found, to: key) }
         if onGrid {
             found = Melody.onGrid(found, fromFirst: false)
         } else {
@@ -379,6 +382,7 @@ struct IdeaCard: View {
         } else if let problem = recorder.problem {
             Text(problem).font(.system(size: 11)).foregroundStyle(IslandColor.yellow).multilineTextAlignment(.center)
         }
+        keyRow
         HStack(spacing: 0) {
             IconButton(systemName: "metronome.fill", size: 12) { settings.ideaMetronome.toggle() }
                 .opacity(settings.ideaMetronome ? 1 : 0.35)
@@ -392,6 +396,35 @@ struct IdeaCard: View {
             step("plus", 1)
         }
         .foregroundStyle(.white.opacity(0.85))
+    }
+
+    /// ‹ Am ›: arrows walk the tonic (past B comes "as sung"), a click on the name swaps minor and major.
+    private var keyRow: some View {
+        HStack(spacing: 0) {
+            keyStep("chevron.left", -1)
+            Button { if settings.ideaKey != nil { settings.ideaKeyMinor.toggle() } } label: {
+                Text(settings.ideaKey?.name ?? "Как спою")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(settings.ideaKey == nil ? 0.5 : 0.95))
+                    .frame(maxWidth: .infinity, minHeight: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(SoftButtonStyle(corner: 8))
+            .help(settings.ideaKey == nil ? "Ноты лягут как спел. Стрелки выбирают тональность"
+                                          : "Ноты встанут в \(settings.ideaKey!.name). Нажми: \(settings.ideaKeyMinor ? "мажор" : "минор")")
+            .accessibilityLabel("Тональность")
+            .accessibilityValue(settings.ideaKey?.name ?? "как спою")
+            keyStep("chevron.right", 1)
+        }
+        .foregroundStyle(.white.opacity(0.85))
+    }
+
+    private func keyStep(_ icon: String, _ by: Int) -> some View {
+        // 13 places: C…B and "as sung" (-1) between B and C.
+        Button { settings.ideaKeyTonic = (settings.ideaKeyTonic + 1 + by + 13) % 13 - 1 } label: {
+            Image(systemName: icon).font(.system(size: 10, weight: .semibold)).frame(width: 22, height: 22).contentShape(Rectangle())
+        }
+        .buttonStyle(SoftButtonStyle(corner: 8))
+        .accessibilityLabel(by > 0 ? "Следующая тональность" : "Предыдущая тональность")
     }
 
     private func step(_ icon: String, _ by: Int) -> some View {
