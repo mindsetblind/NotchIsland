@@ -353,6 +353,7 @@ struct MusicCard: View {
     @ObservedObject var model: IslandModel
     let np: NowPlaying
     @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var home = SmartHomeController.shared
     /// The volume slider takes the progress bar's place until you leave it alone for a few seconds.
     @State private var showVolume = false
     @State private var volumeTouch = 0
@@ -453,6 +454,12 @@ struct MusicCard: View {
                     LikeButton(model: model, size: 14)
                     toggle("quote.bubble", on: settings.showLyrics, settings.showLyrics ? "Убрать текст песни" : "Показывать текст песни") {
                         settings.showLyrics.toggle()
+                    }
+                }
+                if home.loggedIn {
+                    toggle("lightbulb.max", on: settings.coverLight,
+                           settings.coverLight ? "Свет в цвет обложки: включён" : "Свет в комнате в цвет обложки (горящие лампы «Дома»)") {
+                        settings.coverLight.toggle()
                     }
                 }
                 toggle("pip.enter", on: false, "Вынести плеер на рабочий стол") {

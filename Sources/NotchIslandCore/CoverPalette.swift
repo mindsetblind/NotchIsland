@@ -64,7 +64,7 @@ public struct CoverPalette: Equatable, Sendable {
         return out
     }
 
-    static func hsv(_ p: RGB) -> (h: Double, s: Double, v: Double) {
+    public static func hsv(_ p: RGB) -> (h: Double, s: Double, v: Double) {
         let hi = max(p.r, p.g, p.b), lo = min(p.r, p.g, p.b), d = hi - lo
         guard d > 0, hi > 0 else { return (0, 0, hi) }
         let h: Double
