@@ -469,6 +469,7 @@ MainActor.assumeIsolated {
     TabsCapture.runIfRequested()
     ConvertCheck.runIfRequested()
     AudioCheck.runIfRequested()
+    LyricSwapCapture.runIfRequested()
     GazeBenchmark.runIfRequested()
     GlowBenchmark.runIfRequested()
     StatesBenchmark.runIfRequested()

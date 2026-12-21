@@ -844,3 +844,67 @@ enum GlowBenchmark {
         exit(0)
     }
 }
+
+/// Debug aid: `NotchIsland --capture-lyric-swap <dir>`: one lyric line giving way to the next, frame by frame.
+@MainActor
+enum LyricSwapCapture {
+    private final class Line: ObservableObject { @Published var text = "♪ Я вижу свет в конце тоннеля" }
+
+    private struct Strip: View {
+        @ObservedObject var line: Line
+        var body: some View {
+            ZStack {
+                Text(line.text).font(.system(size: 12.5)).foregroundStyle(Color(red: 0.8, green: 0.85, blue: 1))
+                    .frame(width: 300, height: 20).id(line.text).transition(.lyricSwap)
+            }
+            .frame(width: 300, height: 20).clipped()
+            .background(.black)
+        }
+    }
+
+    static func runIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--capture-lyric-swap"), i + 1 < args.count else { return }
+        let dir = URL(fileURLWithPath: args[i + 1])
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        let line = Line(), size = NSSize(width: 300, height: 20)
+        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: size.width, height: size.height), styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: Strip(line: line))
+        host.frame = NSRect(origin: .zero, size: size)
+        window.contentView = host
+        window.orderFrontRegardless()
+        func pump(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        func grab() -> CGImage? {
+            guard let layer = host.layer, let ctx = CGContext(data: nil, width: 600, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            ctx.scaleBy(x: 2, y: 2)
+            (layer.presentation() ?? layer).render(in: ctx)
+            return ctx.makeImage()
+        }
+        pump(0.6)
+        var frames: [(Double, CGImage)] = []
+        let start = Date()
+        withAnimation(IslandModel.spring) { line.text = "♪ И он горит, пока мы рядом" }
+        while Date().timeIntervalSince(start) < 0.7 {
+            if let img = grab() { frames.append((Date().timeIntervalSince(start), img)) }
+            pump(1.0 / 30)
+        }
+        let W = 600 + 80, H = frames.count * 44
+        let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(NSColor.white.cgColor); ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        for (n, (t, img)) in frames.enumerated() {
+            let y = H - (n + 1) * 44
+            ctx.draw(img, in: CGRect(x: 80, y: y + 2, width: 600, height: 40))
+            NSString(string: String(format: "%.0f ms", t * 1000)).draw(at: NSPoint(x: 6, y: y + 14),
+                withAttributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.black])
+        }
+        if let out = ctx.makeImage(), let png = NSBitmapImageRep(cgImage: out).representation(using: .png, properties: [:]) {
+            try? png.write(to: dir.appendingPathComponent("lyric-swap.png"))
+        }
+        exit(0)
+    }
+}

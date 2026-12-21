@@ -167,7 +167,7 @@ struct CompactIsland<Ears: View>: View {
                 RunningLine(text: line.text, color: line.color, pace: pace)
                     .frame(width: s.width, height: IslandModel.lineHeight - 4)
                     .id("\(pace.start) \(line.text)")
-                    .transition(.opacity)
+                    .transition(.lyricSwap)
             } else if let line {
                 Text(line.text)
                     .font(.system(size: 12.5))
@@ -177,10 +177,12 @@ struct CompactIsland<Ears: View>: View {
                     .padding(.horizontal, 16)
                     .frame(width: s.width, height: IslandModel.lineHeight - 4, alignment: .center)
                     .id(line.text)
-                    .transition(.opacity)
+                    .transition(line.pace != nil ? .lyricSwap : .opacity)
             }
         }
         .frame(width: s.width, height: s.height, alignment: .top)
+        // A line leaving upwards stays under the notch, not over the ears.
+        .clipped()
     }
 }
 
@@ -210,6 +212,29 @@ private struct VolumeLine: View {
 }
 
 // MARK: - Content transition
+
+/// One lyric line gives way to the next: the old one drifts up and fades, the new one rises from a
+/// little blur, as a line does in a lyrics view. With Reduce Motion it is a plain cross-fade.
+private struct LyricShift: ViewModifier {
+    let rise: CGFloat
+    let blur: CGFloat
+    let opacity: Double
+    func body(content: Content) -> some View {
+        content.offset(y: rise).blur(radius: blur).opacity(opacity)
+    }
+}
+
+extension AnyTransition {
+    static var lyricSwap: AnyTransition {
+        if IslandModel.reduceMotion { return .opacity.animation(.easeInOut(duration: 0.25)) }
+        return .asymmetric(
+            insertion: .modifier(active: LyricShift(rise: 9, blur: 3, opacity: 0), identity: LyricShift(rise: 0, blur: 0, opacity: 1))
+                .animation(.spring(duration: 0.45, bounce: 0.15).delay(0.12)),
+            removal: .modifier(active: LyricShift(rise: -9, blur: 2, opacity: 0), identity: LyricShift(rise: 0, blur: 0, opacity: 1))
+                .animation(.easeIn(duration: 0.16))
+        )
+    }
+}
 
 /// Fade + un-blur + slight grow from the top. Driven by a single progress value so SwiftUI
 /// interpolates all three effects together.
