@@ -844,3 +844,74 @@ enum GlowBenchmark {
         exit(0)
     }
 }
+
+/// Debug aid: `NotchIsland --capture-ray <dir>` runs the light along the island's edge for a few events,
+/// saves frames of it and prints the CPU it cost.
+@MainActor
+enum RayCapture {
+    static func runIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--capture-ray"), i + 1 < args.count else { return }
+        let dir = URL(fileURLWithPath: args[i + 1])
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        let model = IslandModel()
+        model.notchSize = CGSize(width: 185, height: 32)
+        let size = CGSize(width: 560, height: 150)
+        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: size.width, height: size.height),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: IslandView(model: model).frame(width: size.width, height: size.height, alignment: .top)
+            .background(Color(hex: "#34384F")))
+        window.contentView = host
+        window.orderFrontRegardless()
+        func pump(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        func cpu() -> Double {
+            var u = rusage()
+            getrusage(RUSAGE_SELF, &u)
+            return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+        }
+        func shot(_ name: String) {
+            guard let layer = host.layer,
+                  let ctx = CGContext(data: nil, width: Int(size.width * 2), height: Int(size.height * 2), bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            ctx.scaleBy(x: 2, y: 2)
+            if host.isFlipped { ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1) }
+            (layer.presentation() ?? layer).render(in: ctx)
+            guard let image = ctx.makeImage() else { return }
+            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(name + ".png"))
+        }
+        let events: [(String, ActivityKind, IslandActivity)] = [
+            ("claude", .agent, .agentPeek(AgentPeek(project: "NotchIsland", text: "готово", mood: .happy))),
+            ("airpods", .device, .device(DeviceEvent(name: "AirPods Pro", symbol: "airpodspro", connected: true, battery: 85))),
+            ("file", .download, .notice(Notice(symbol: "arrow.down.circle.fill", tint: .blue, title: "Макет.pdf", detail: "загружено"))),
+        ]
+        pump(1.5)
+        for (name, kind, event) in events {
+            model.post(kind, name, event, duration: 3.5)
+            pump(EdgeRayNSView.delay)
+            var at = 0.0
+            for t in [0.25, 0.5, 0.7, 0.9, 1.3] {
+                pump(t - at)
+                at = t
+                shot("\(name)-\(Int(t * 100))")
+            }
+            pump(3.2)
+        }
+        // The user's own setting stays as it was.
+        let saved = UserDefaults.standard.object(forKey: "edgeRay")
+        defer { exit(0) }
+        defer { UserDefaults.standard.set(saved, forKey: "edgeRay") }
+        for on in [false, true] {
+            model.settings.edgeRay = on
+            var spent = 0.0
+            for n in 0..<3 {
+                let before = cpu()
+                model.post(.download, "bench-\(on)-\(n)", events[2].2, duration: 2.8)
+                pump(3.6)
+                spent += cpu() - before
+            }
+            print(String(format: "ray %@: %.0f ms of CPU per event", on ? "on " : "off", spent / 3 * 1000))
+        }
+    }
+}

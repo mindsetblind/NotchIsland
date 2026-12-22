@@ -467,6 +467,7 @@ MainActor.assumeIsolated {
     SearchCapture.runIfRequested()
     PortalCapture.runIfRequested()
     TabsCapture.runIfRequested()
+    RayCapture.runIfRequested()
     ConvertCheck.runIfRequested()
     AudioCheck.runIfRequested()
     GazeBenchmark.runIfRequested()

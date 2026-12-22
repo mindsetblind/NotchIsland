@@ -61,6 +61,13 @@ struct IslandView: View {
             }
         }
         .clipShape(NotchShape(topRadius: tr, bottomRadius: model.bottomRadius))
+        .background(alignment: .top) {
+            EdgeRayView(ray: model.ray, size: CGSize(width: size.width + tr * 2, height: size.height), topRadius: tr, bottomRadius: model.bottomRadius)
+                .frame(width: size.width + (tr + EdgeRayView.margin) * 2, height: size.height + EdgeRayView.margin)
+                .fixedSize()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         // A blurred shadow re-rendered on every frame of a resize is expensive, so it only
         // fades in once the island has finished opening, and fades out fast when it closes.
         .shadow(color: .black.opacity(shadowOn ? 0.5 : 0), radius: shadowOn ? 16 : 0, y: shadowOn ? 6 : 0)
