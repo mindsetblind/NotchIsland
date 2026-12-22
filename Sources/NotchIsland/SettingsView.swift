@@ -362,6 +362,9 @@ private struct MusicSettings: View {
             }
             SettingsSection {
                 Toggle("Текст песни", isOn: $settings.showLyrics)
+                if #available(macOS 15, *), settings.showLyrics {
+                    Toggle("Перевод текста на русский", isOn: $settings.translateLyrics)
+                }
                 Toggle("Играет что-то одно", isOn: $settings.onePlayerAtATime)
                 Toggle("Помнить, что играло", isOn: $settings.musicDiary)
                 if settings.musicDiary {

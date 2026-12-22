@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import NotchIslandCore
 
@@ -31,6 +32,11 @@ final class LyricsService: ObservableObject {
     /// The part that repeats is being sung: the pet dances harder.
     @Published private(set) var chorus = false
 
+    /// The Russian version of `line`, when the song is being translated and the two differ.
+    @Published private(set) var translation: String?
+    let translator = LyricsTranslator()
+    private var translate = false
+
     private var key: String?
     private var lyrics: SyncedLyrics?
     private var cache = LRUCache<String, SyncedLyrics>(capacity: 30)
@@ -39,8 +45,10 @@ final class LyricsService: ObservableObject {
     private var fetch: Task<Void, Never>?
     private var tick: DispatchWorkItem?
 
-    func update(_ np: NowPlaying?, enabled: Bool) {
+    func update(_ np: NowPlaying?, enabled: Bool, translate: Bool) {
         tick?.cancel()
+        self.translate = translate
+        defer { translator.update(song: lyrics == nil ? nil : key, lyrics: lyrics, enabled: translate) }
         // A browser video's title is rarely "artist + track".
         guard enabled, let np, np.source != .youtube, !np.title.isEmpty else {
             stopLoading()
@@ -69,7 +77,7 @@ final class LyricsService: ObservableObject {
         })
         // One wake-up per line, only while playing.
         guard np.isPlaying, let next = lyrics.nextChange(after: position) else { return }
-        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.update(np, enabled: true) } }
+        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self.map { $0.update(np, enabled: true, translate: $0.translate) } } }
         tick = work
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0.05, next - position + 0.02), execute: work)
     }
@@ -86,8 +94,24 @@ final class LyricsService: ObservableObject {
     private func show(_ text: String?, chorus: Bool, pace: LinePace? = nil) {
         if pace != self.pace { self.pace = pace }
         if text != line { line = text }
+        showTranslation()
         if chorus != self.chorus { self.chorus = chorus }
     }
+
+    /// The line has changed, or the translation has arrived.
+    private func showTranslation(_ table: [String: String]? = nil) {
+        let text = line.flatMap { LyricsTranslation.shown((table ?? translator.table)[$0], under: $0) }
+        if text != translation { translation = text }
+    }
+
+    private var tableObserver: AnyCancellable?
+
+    init() {
+        tableObserver = translator.$table.dropFirst().sink { [weak self] in self?.showTranslation($0) }
+    }
+
+    /// Debug aid: words for a made-up track.
+    func remember(_ lyrics: SyncedLyrics, for key: String) { cache.set(lyrics, for: key) }
 
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral

@@ -71,7 +71,7 @@ final class IslandModel: ObservableObject {
         didSet {
             let playing = nowPlaying?.isPlaying == true
             if playing { lastPlayedAt = Date() }
-            lyrics.update(nowPlaying, enabled: settings.showLyrics)
+            lyrics.update(nowPlaying, enabled: settings.showLyrics, translate: settings.translateLyrics)
             if oldValue?.trackKey != nowPlaying?.trackKey { refreshLiked() }
             guard (oldValue?.isPlaying == true) != playing || (nowPlaying == nil) != (oldValue == nil) else { return }
             musicRest?.cancel()
@@ -185,7 +185,7 @@ final class IslandModel: ObservableObject {
         settingsObserver = settings.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.lyrics.update(self.nowPlaying, enabled: self.settings.showLyrics)
+                self.lyrics.update(self.nowPlaying, enabled: self.settings.showLyrics, translate: self.settings.translateLyrics)
                 withAnimation(Self.spring) {
                     self.applyActivitySettings()
                     self.objectWillChange.send()
@@ -194,13 +194,14 @@ final class IslandModel: ObservableObject {
         }
         setUpActivities()
         lyricsObserver = lyrics.$line.removeDuplicates().map { _ in }
-            .merge(with: lyrics.$status.removeDuplicates().map { _ in }, lyrics.$pace.removeDuplicates().map { _ in }).dropFirst(3).sink { [weak self] _ in
+            .merge(with: lyrics.$status.removeDuplicates().map { _ in }, lyrics.$pace.removeDuplicates().map { _ in })
+            .merge(with: lyrics.$translation.removeDuplicates().map { _ in }, lyrics.translator.$offer.removeDuplicates().map { _ in }).dropFirst(5).sink { [weak self] _ in
             // The published value is set right after this: re-render on the next turn.
             DispatchQueue.main.async { withAnimation(Self.spring) { self?.objectWillChange.send() } }
         }
         lyrics.onLoaded = { [weak self] in
             guard let self else { return }
-            self.lyrics.update(self.nowPlaying, enabled: self.settings.showLyrics)
+            self.lyrics.update(self.nowPlaying, enabled: self.settings.showLyrics, translate: self.settings.translateLyrics)
         }
         historyObserver = AgentHistoryStore.shared.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
     }
@@ -301,6 +302,7 @@ final class IslandModel: ObservableObject {
     static let cardHeight: CGFloat = 176
     static let tabBarHeight: CGFloat = 34
     static let lineHeight: CGFloat = 28     // the text line under the collapsed island
+    static let translationHeight: CGFloat = 17   // a song's translation under its line
     static let artworkSize: CGFloat = 92
     static let contentTop: CGFloat = 10     // below the header row (its text already sits mid-row)
     static let contentBottom: CGFloat = 14
@@ -341,7 +343,7 @@ final class IslandModel: ObservableObject {
 
     private func compact(_ state: IslandState) -> CGSize {
         let ears = ears(for: state)
-        return CGSize(width: notchSize.width + ears.left + ears.right, height: notchSize.height + (compactLine(state) == nil ? 0 : Self.lineHeight))
+        return CGSize(width: notchSize.width + ears.left + ears.right, height: notchSize.height + (compactLine(state).map { Self.lineHeight + ($0.translated ? Self.translationHeight : 0) } ?? 0))
     }
 
     // MARK: - Collapsed island: the line below the notch, the glow
@@ -353,6 +355,10 @@ final class IslandModel: ObservableObject {
         var level: Int? = nil
         /// Lyrics: a line that doesn't fit runs along with the singing.
         var pace: LinePace? = nil
+        /// Lyrics: the same line in Russian, under it.
+        var translation: String? = nil
+        /// The song is being translated: room for two lines all the time, so the island doesn't jump.
+        var translated = false
     }
 
     func compactLine(_ state: IslandState) -> CompactLine? {
@@ -367,7 +373,8 @@ final class IslandModel: ObservableObject {
                 if hoverHint, settings.openMode == .click {
                     return CompactLine(text: [np.title, np.artist].filter { !$0.isEmpty }.joined(separator: " · "), color: Color(coverPalette.soft))
                 }
-                return lyrics.line.map { CompactLine(text: "♪ " + $0, color: Color(coverPalette.soft), pace: lyrics.pace) }
+                return lyrics.line.map { CompactLine(text: "♪ " + $0, color: Color(coverPalette.soft), pace: lyrics.pace,
+                                                      translation: lyrics.translation, translated: !lyrics.translator.table.isEmpty) }
             }
             guard hoverHint, let s = claude.leadingSession else { return nil }
             return CompactLine(text: agentTitle(s.id) ?? s.project, color: quiet)

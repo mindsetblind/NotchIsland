@@ -60,6 +60,7 @@ struct IslandView: View {
                 }
             }
         }
+        .modifier(TranslationHost(translator: model.lyrics.translator))
         .clipShape(NotchShape(topRadius: tr, bottomRadius: model.bottomRadius))
         // A blurred shadow re-rendered on every frame of a resize is expensive, so it only
         // fades in once the island has finished opening, and fades out fast when it closes.
@@ -163,11 +164,17 @@ struct CompactIsland<Ears: View>: View {
                     .padding(.horizontal, 20)
                     .frame(width: s.width, height: IslandModel.lineHeight - 4)
                     .transition(.opacity)
-            } else if let line, let pace = line.pace, RunningLine.width(of: line.text) > s.width - 2 * RunningLine.margin {
-                RunningLine(text: line.text, color: line.color, pace: pace)
-                    .frame(width: s.width, height: IslandModel.lineHeight - 4)
-                    .id("\(pace.start) \(line.text)")
-                    .transition(.lyricSwap)
+            } else if let line, let pace = line.pace {
+                VStack(spacing: 1) {
+                    LyricLine(text: line.text, size: 12.5, color: line.color, pace: pace, width: s.width)
+                    if let translation = line.translation {
+                        LyricLine(text: translation, size: 11.5, color: line.color.opacity(0.65), pace: pace, width: s.width)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(width: s.width, height: IslandModel.lineHeight - 4 + (line.translated ? IslandModel.translationHeight : 0))
+                .id("\(pace.start) \(line.text)")
+                .transition(.lyricSwap)
             } else if let line {
                 Text(line.text)
                     .font(.system(size: 12.5))
@@ -177,12 +184,29 @@ struct CompactIsland<Ears: View>: View {
                     .padding(.horizontal, 16)
                     .frame(width: s.width, height: IslandModel.lineHeight - 4, alignment: .center)
                     .id(line.text)
-                    .transition(line.pace != nil ? .lyricSwap : .opacity)
+                    .transition(.opacity)
             }
         }
         .frame(width: s.width, height: s.height, alignment: .top)
         // A line leaving upwards stays under the notch, not over the ears.
         .clipped()
+    }
+}
+
+/// One line of a song or its translation: centred when it fits, running with the singing when it doesn't.
+private struct LyricLine: View {
+    let text: String
+    let size: CGFloat
+    let color: Color
+    let pace: LinePace
+    let width: CGFloat
+
+    var body: some View {
+        if RunningLine.width(of: text, size: size) > width - 2 * RunningLine.margin {
+            RunningLine(text: text, color: color, pace: pace, size: size).frame(width: width, height: 16)
+        } else {
+            Text(text).font(.system(size: size)).foregroundStyle(color).lineLimit(1).frame(width: width, height: 16)
+        }
     }
 }
 

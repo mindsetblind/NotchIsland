@@ -908,3 +908,95 @@ enum LyricSwapCapture {
         exit(0)
     }
 }
+
+/// Debug aid: `NotchIsland --capture-translation <dir> [--cover <png>] [--download]`: made-up songs go through
+/// the real translator; the island is drawn collapsed and open. `--download` also opens the language window.
+@MainActor
+enum TranslationCapture {
+    static func runIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--capture-translation"), i + 1 < args.count else { return }
+        let dir = URL(fileURLWithPath: args[i + 1])
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        // The user's own choices come back afterwards.
+        let keys = ["showLyrics", "translateLyrics", "selectedTab"]
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        func finish() -> Never {
+            for (key, value) in zip(keys, saved) { UserDefaults.standard.set(value, forKey: key) }
+            UserDefaults.standard.synchronize()
+            exit(0)
+        }
+
+        let model = IslandModel()
+        model.notchSize = CGSize(width: 185, height: 32)
+        let cover = args.firstIndex(of: "--cover").flatMap { $0 + 1 < args.count ? NSImage(contentsOfFile: args[$0 + 1]) : nil }
+        let songs = [
+            "en": "[00:01.00] Morning is slow\n[00:20.00] I keep the kitchen light on every night in case you find your way\n[00:40.00] Oh\n[00:60.00] Leave the keys under the mat",
+            "es": "[00:01.00] La lluvia cae sobre la ventana\n[00:20.00] Debería haberte llamado ayer",
+            "ru": "[00:01.00] Дождь стучит в моё окно\n[00:20.00] Я так и не перезвонил тебе",
+        ]
+        func play(_ name: String, at position: Double) {
+            let np = NowPlaying(source: .spotify, title: "Название трека", artist: "Исполнитель " + name, album: "Альбом", duration: 215, position: position,
+                                isPlaying: true, volume: 60, fetchedAt: Date())
+            model.lyrics.remember(SyncedLyrics(lrc: songs[name]!)!, for: np.trackKey)
+            model.fillMusicForSnapshots(np, cover: cover, liked: true)
+        }
+
+        let size = CGSize(width: 900, height: 330)
+        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: size.width, height: size.height), styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: IslandView(model: model).frame(width: size.width, height: size.height, alignment: .top).background(Color(white: 0.5)))
+        host.frame = NSRect(origin: .zero, size: size)
+        window.contentView = host
+        window.orderFrontRegardless()
+        func pump(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        func shot(_ name: String) {
+            pump(1.2)
+            guard let layer = host.layer, let ctx = CGContext(data: nil, width: 1800, height: 660, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            ctx.scaleBy(x: 2, y: 2)
+            if host.isFlipped { ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1) }
+            (layer.presentation() ?? layer).render(in: ctx)
+            if let image = ctx.makeImage(), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+                try? png.write(to: dir.appendingPathComponent(name + ".png"))
+            }
+        }
+
+        AppSettings.shared.showLyrics = true
+        AppSettings.shared.translateLyrics = true
+        play("en", at: 2)
+        let start = Date()
+        while model.lyrics.translator.table.isEmpty, Date().timeIntervalSince(start) < 15 { pump(0.02) }
+        print(String(format: "translated in %.2f s", Date().timeIntervalSince(start)), model.lyrics.translator.table)
+        shot("small-short")
+        play("en", at: 21)
+        shot("small-long")
+        play("en", at: 41)
+        shot("small-same")
+        play("en", at: 61)
+        model.setHovering(true)
+        model.selectTab(.music)
+        shot("open")
+        play("en", at: 21)
+        shot("open-long")
+        AppSettings.shared.translateLyrics = false
+        shot("open-off")
+        AppSettings.shared.translateLyrics = true
+        shot("open-on-again")
+        play("es", at: 2)
+        shot("open-download")
+        print("es:", model.lyrics.translator.offer)
+        play("ru", at: 2)
+        shot("open-russian")
+        print("ru:", model.lyrics.translator.offer)
+        if args.contains("--download") {
+            play("es", at: 2)
+            pump(0.5)
+            model.lyrics.translator.download()
+            pump(4)
+            for w in NSApp.windows where w.isVisible { print("window:", w.title, w.frame.size, "sheet:", w.attachedSheet.map { "\($0.frame.size)" } ?? "none") }
+        }
+        finish()
+    }
+}
