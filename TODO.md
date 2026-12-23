@@ -62,7 +62,7 @@
   Таймаут 0.25 с ставится только на элемент приложения; запросы к строке меню и её пунктам идут с системным таймаутом, проверка — каждые 4 с на главном потоке.
   Исправление: задать таймаут через system-wide элемент или увести опрос в фон.
 
-- [ ] **Смена рабочего стола считается пробуждением** — `Sources/NotchIsland/main.swift:117`, `Model.swift:588`.
+- [x] **Смена рабочего стола считается пробуждением** — `Sources/NotchIsland/main.swift:117`, `Model.swift:588`.
   `activeSpaceDidChange` вызывает `systemDidWake`: реакция «проснулся», опрос плеера, диска и календаря при каждом переключении Space. `didWake` и `screensDidWake` к тому же срабатывают парой.
   Исправление: для смены Space оставить только `layoutPanel()` + `orderFrontRegardless()`.
 
@@ -70,32 +70,32 @@
   Если остров открыт по ⌥Space на вкладке музыки, пробелы в активном приложении уходят в play/pause.
   Исправление: не регистрировать клавишу при `pinnedOpen`, либо только пока курсор над островом.
 
-- [ ] **`release.sh` не видит неотслеживаемые файлы** — `release.sh:14`.
+- [x] **`release.sh` не видит неотслеживаемые файлы** — `release.sh:14`.
   Сейчас `Sources/NotchIsland/IcosaPet.swift` не добавлен в git: релиз соберётся с ним, а тег без него не скомпилируется.
   Исправление: проверять `git status --porcelain`.
 
-- [ ] **`release.sh` оставляет поднятую версию при сбое** — `release.sh:23`.
+- [x] **`release.sh` оставляет поднятую версию при сбое** — `release.sh:23`.
   Исправление: `trap` с откатом `Info.plist`.
 
 - [ ] **Ad-hoc подпись в `package.sh`** — `package.sh:24`.
   После каждого обновления у друзей macOS, скорее всего, заново спрашивает разрешения (Автоматизация, микрофон, Bluetooth) и доступ к Keychain.
   Исправление: стабильный самоподписанный сертификат либо Developer ID.
 
-- [ ] **Нет защиты от второй копии приложения** — `Sources/NotchIsland/ClaudeBridge.swift:341`.
+- [x] **Нет защиты от второй копии приложения** — `Sources/NotchIsland/ClaudeBridge.swift:341`.
   Вторая копия (например, локальная сборка рядом с `/Applications`) делает `unlink` сокета и отбирает события у первой.
   Исправление: проверка уже запущенного экземпляра при старте.
 
-- [ ] **Хук печатает ответ об ошибке как решение** — `Sources/notchisland-hook/main.swift:68`.
+- [x] **Хук печатает ответ об ошибке как решение** — `Sources/notchisland-hook/main.swift:68`.
   При сообщении больше 4 МБ сервер отвечает `{"ok":false,…}`, и хук для `PermissionRequest` выводит это в stdout. Плюс у хука нет `SO_NOSIGPIPE`.
   Исправление: печатать только ответы с `hookSpecificOutput`; поставить `SO_NOSIGPIPE`.
 
-- [ ] **Источник чтения сокета закрывается раньше отмены** — `Sources/NotchIsland/ClaudeBridge.swift:181`, `:200`.
+- [x] **Источник чтения сокета закрывается раньше отмены** — `Sources/NotchIsland/ClaudeBridge.swift:181`, `:200`.
   `close(fd)` сразу после `source.cancel()`; закрывать нужно в `setCancelHandler`.
 
-- [ ] **Тихие обновления «Дома» накладываются** — `Sources/NotchIsland/SmartHome.swift:311`.
+- [x] **Тихие обновления «Дома» накладываются** — `Sources/NotchIsland/SmartHome.swift:311`.
   При `quiet: true` флаг `loading` не ставится, а `defer` сбрасывает его и для чужого запроса.
 
-- [ ] **Яндекс: 401 сразу разлогинивает** — `Sources/NotchIsland/SmartHome.swift:177`.
+- [x] **Яндекс: 401 сразу разлогинивает** — `Sources/NotchIsland/SmartHome.swift:177`.
   Сначала стоит попробовать обновить токен.
 
 ### Мелочи
@@ -103,15 +103,16 @@
 - [ ] **Значок уведомления сдвигается к вырезу, когда справа пусто** — `Sources/NotchIsland/Views.swift:278`.
   Например, «Макет.pdf · загружено»: у пустой правой стороны `EarsLayout` нет ширины, и весь ряд уезжает вправо на половину уха.
 
-- [ ] Надпись «Удерживай Esc 2 секунды» при `escHoldSeconds = 1` — `Sources/NotchIsland/CleaningMode.swift:14`, `:192`.
+- [x] Надпись «Удерживай Esc 2 секунды» при `escHoldSeconds = 1` — `Sources/NotchIsland/CleaningMode.swift:14`, `:192`.
 - [x] `PetPlan.classify` считает любую ошибку со словом «oauth» отсутствием входа — `Sources/NotchIslandCore/PetFiles.swift:116`. Помощник удалён.
-- [ ] Любой новый файл в Загрузках объявляется «загружено», включая созданные вручную папки — `Sources/NotchIsland/SystemActivities.swift:108`.
+- [x] Любой новый файл в Загрузках объявляется «загружено», включая созданные вручную папки — `Sources/NotchIsland/SystemActivities.swift:108`.
 - [x] `AppSettings` читается из фоновых потоков (`petModel` в `prewarm`) без изоляции — `Sources/NotchIsland/PetAssistant.swift:100`. Помощник удалён.
 - [x] `showPlaying` может закрыть панель раньше времени, если за паузу началось новое воспроизведение — `Sources/NotchIsland/PetAssistant.swift:476`. Помощник удалён.
-- [ ] `hookCommand` ломается на пути с одинарной кавычкой; после переноса приложения хуки молча указывают на старый путь — `Sources/NotchIsland/ClaudeHooks.swift:11`.
-- [ ] `BluetoothPager` может быть освобождён до позднего колбэка IOBluetooth; `closeConnection()` вызывается не с главного потока — `Sources/NotchIsland/SpeakerLink.swift:169`, `:245`.
+- [x] `hookCommand` ломается на пути с одинарной кавычкой; после переноса приложения хуки молча указывают на старый путь — `Sources/NotchIsland/ClaudeHooks.swift:11`.
+- [x] `BluetoothPager` может быть освобождён до позднего колбэка IOBluetooth — `Sources/NotchIsland/SpeakerLink.swift:245`.
+- [ ] `closeConnection()` при отключении Станции вызывается не с главного потока — `Sources/NotchIsland/SpeakerLink.swift:185`. Проверять на живой Станции: на главном потоке вызов может подвесить остров.
 - [x] `NSAppleScript` для Finder запускается на произвольной фоновой очереди — `Sources/NotchIsland/PetAssistant.swift:246`. Помощник удалён.
-- [ ] Заметки релиза вставляются в CDATA без экранирования — `release.sh:43`.
+- [x] Заметки релиза вставляются в CDATA без экранирования — `release.sh:43`.
 
 ### Из ревью 1.9 (2026-12-20)
 
@@ -120,7 +121,7 @@
 - [ ] Публичная сборка подписана ad hoc — `package.sh:26`. Нужны Developer ID и нотариальное заверение (платная программа Apple Developer).
 - [ ] Токен Portal лежит в UserDefaults — `Sources/NotchIsland/AppSettings.swift:202`. Переносить в Keychain вместе с Developer ID: при подписи ad hoc macOS может заново спрашивать доступ после обновления.
 - [ ] Проверить, что Sparkle отклоняет обновление с неверной подписью (ключ `SUPublicEDKey` в `Info.plist` есть).
-- [ ] `UsageLog.prune` хранит 121 день вместо 120 — `Sources/NotchIslandCore/UsageLog.swift:39`. На работу не влияет.
+- [x] `UsageLog.prune` хранит 121 день вместо 120 — `Sources/NotchIslandCore/UsageLog.swift:39`. На работу не влияет.
 
 ### Оптимизация
 
@@ -141,7 +142,7 @@
 
 ### Процесс
 
-- [ ] Закоммитить накопленное: 19 изменённых файлов и неотслеживаемый `IcosaPet.swift` со времени релиза 1.5.
+- [x] Закоммитить накопленное: 19 изменённых файлов и неотслеживаемый `IcosaPet.swift` со времени релиза 1.5.
 - [ ] Досмотреть построчно файлы интерфейса и отрисовки, пропущенные в ревизии.
 
 ---

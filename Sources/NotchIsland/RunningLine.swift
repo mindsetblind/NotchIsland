@@ -8,19 +8,18 @@ struct RunningLine: NSViewRepresentable {
     let text: String
     let color: Color
     let pace: LinePace
+    var size: CGFloat = 12.5
 
     /// Free space on both sides; the text fades out inside it while it runs.
     static let margin: CGFloat = 16
-    static let font = NSFont.systemFont(ofSize: 12.5)
-
-    static func width(of text: String) -> CGFloat {
-        (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
+    static func width(of text: String, size: CGFloat = 12.5) -> CGFloat {
+        (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size)]).width.rounded(.up)
     }
 
     func makeNSView(context: Context) -> RunningLineView { RunningLineView() }
 
     func updateNSView(_ view: RunningLineView, context: Context) {
-        view.show(text, color: NSColor(color), pace: pace)
+        view.show(text, size: size, color: NSColor(color), pace: pace)
     }
 }
 
@@ -29,6 +28,7 @@ final class RunningLineView: NSView {
     private let edges = CAGradientLayer()
     private var text = ""
     private var color = NSColor.white
+    private var size: CGFloat = 12.5
     private var pace: LinePace?
     private var laidOut = CGSize.zero
 
@@ -53,8 +53,9 @@ final class RunningLineView: NSView {
     /// Clicks belong to the island.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func show(_ text: String, color: NSColor, pace: LinePace) {
-        if text != self.text || color != self.color {
+    func show(_ text: String, size: CGFloat, color: NSColor, pace: LinePace) {
+        if text != self.text || color != self.color || size != self.size {
+            self.size = size
             self.text = text
             self.color = color
             draw()
@@ -82,8 +83,9 @@ final class RunningLineView: NSView {
     /// Drawn once as a picture: a text layer makes the letters thinner than the rest of the island.
     private func draw() {
         let scale = window?.backingScaleFactor ?? 2
-        let height = ceil(RunningLine.font.ascender - RunningLine.font.descender + RunningLine.font.leading)
-        let size = CGSize(width: RunningLine.width(of: text) + 2, height: height)
+        let font = NSFont.systemFont(ofSize: self.size)
+        let height = ceil(font.ascender - font.descender + font.leading)
+        let size = CGSize(width: RunningLine.width(of: text, size: self.size) + 2, height: height)
         words.bounds = CGRect(origin: .zero, size: size)
         guard let ctx = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8,
                                   bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -93,7 +95,7 @@ final class RunningLineView: NSView {
         ctx.setShouldSmoothFonts(true)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-        (text as NSString).draw(at: .zero, withAttributes: [.font: RunningLine.font, .foregroundColor: color])
+        (text as NSString).draw(at: .zero, withAttributes: [.font: font, .foregroundColor: color])
         NSGraphicsContext.restoreGraphicsState()
         words.contentsScale = scale
         words.contents = ctx.makeImage()
@@ -103,7 +105,7 @@ final class RunningLineView: NSView {
         guard let pace, window != nil, bounds.width > 0 else { return }
         laidOut = bounds.size
         let margin = RunningLine.margin
-        let width = RunningLine.width(of: text)
+        let width = RunningLine.width(of: text, size: size)
         edges.frame = bounds
         let fade = NSNumber(value: Double((margin - 4) / bounds.width))
         edges.locations = [0, fade, NSNumber(value: 1 - fade.doubleValue), 1]

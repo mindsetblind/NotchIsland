@@ -367,8 +367,16 @@ struct MusicCard: View {
                         .filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
                     if settings.showLyrics, let line = lyricLine {
-                        Text(line).font(.system(size: 13)).foregroundStyle(Color(model.coverPalette.soft)).lineLimit(2)
-                            .padding(.top, 6).id(line).transition(.opacity)
+                        let translation = model.lyrics.translation
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(line).font(.system(size: 13)).foregroundStyle(Color(model.coverPalette.soft))
+                                .lineLimit(translation == nil ? 2 : 1).minimumScaleFactor(translation == nil ? 1 : 0.8)
+                            if let translation {
+                                Text(translation).font(.system(size: 12)).foregroundStyle(Color(model.coverPalette.soft).opacity(0.7))
+                                    .lineLimit(2).transition(.opacity)
+                            }
+                        }
+                        .padding(.top, 6).id(line).transition(.opacity)
                     }
                 }
                 Spacer(minLength: 8)
@@ -454,6 +462,7 @@ struct MusicCard: View {
                     toggle("quote.bubble", on: settings.showLyrics, settings.showLyrics ? "Убрать текст песни" : "Показывать текст песни") {
                         settings.showLyrics.toggle()
                     }
+                    if settings.showLyrics, model.lyrics.translator.offer != .none { translateButton }
                 }
                 toggle("pip.enter", on: false, "Вынести плеер на рабочий стол") {
                     model.setHovering(false)
@@ -461,6 +470,20 @@ struct MusicCard: View {
                 }
             }
         }
+    }
+
+    /// Only for songs that aren't in Russian. A language that isn't on this Mac yet is downloaded on a click.
+    private var translateButton: some View {
+        let ready = model.lyrics.translator.offer == .ready
+        let on = ready && settings.translateLyrics
+        return toggle("translate", on: on, on ? "Убрать перевод" : ready ? "Переводить текст песни" : "Скачать язык и переводить") {
+            if ready { settings.translateLyrics.toggle() } else {
+                settings.translateLyrics = true
+                model.setHovering(false)
+                model.lyrics.translator.download()
+            }
+        }
+        .transition(.opacity)
     }
 
     private func toggle(_ symbol: String, on: Bool, _ title: String, _ action: @escaping () -> Void) -> some View {

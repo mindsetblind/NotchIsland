@@ -111,6 +111,9 @@ final class AppSettings: ObservableObject {
     @Published var ideaTempo: Int { didSet { save(ideaTempo, "ideaTempo") } }
     /// The line being sung (asks lrclib.net, so off until turned on).
     @Published var showLyrics: Bool { didSet { save(showLyrics, "showLyrics") } }
+    /// The line under the notch shows only over the free desktop.
+    @Published var lyricsAvoidWindows: Bool { didSet { save(lyricsAvoidWindows, "lyricsAvoidWindows") } }
+    @Published var translateLyrics: Bool { didSet { save(translateLyrics, "translateLyrics") } }
     /// "Лимит почти кончился" at 90 %.
     @Published var agentLimitAlert: Bool { didSet { save(agentLimitAlert, "agentLimitAlert") } }
     /// Picture shown instead of a cover that hasn't loaded (user's choice, else the bundled one).
@@ -149,6 +152,8 @@ final class AppSettings: ObservableObject {
         ideaMetronome = bool("ideaMetronome", true)
         ideaTempo = d.object(forKey: "ideaTempo") as? Int ?? 140
         showLyrics = bool("showLyrics", false)
+        lyricsAvoidWindows = bool("lyricsAvoidWindows", false)
+        translateLyrics = bool("translateLyrics", false)
         agentLimitAlert = bool("agentLimitAlert", true)
         deskWidget = bool("deskWidget", false)
         usageStats = bool("usageStats", true)
