@@ -86,6 +86,7 @@ private struct Look {
         case .petted: return Look(color: 0xFF8FB1, spin: 0.5, glow: 0.9, ex: 0.02, fx: [.bounce])
         case .loving: return Look(color: 0xFF5F8F, spin: 0.7, glow: 1, ex: 0.03, fx: [.bounce])
         case .raving: return Look(color: nil, spin: 1.8, glow: 1, ex: 0.04, fx: [.beat])
+        case .hushed: return Look(color: 0x6F87A8, spin: 0.12, glow: 0.4, br: 0.02, brT: 5)
         case .presenting: return Look(color: 0x7DFFC4, spin: 0.12, glow: 0.9, fx: [.present])
         }
     }

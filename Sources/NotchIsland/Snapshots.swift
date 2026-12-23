@@ -520,7 +520,18 @@ enum TabsCapture {
         model.showVolumeForSnapshots(false)
         model.setHoverHint(true)
         shot("small-music-hover")
+        model.setOverMic(true)
+        Microphone.shared.fillForSnapshots(["Discord"], off: false)
+        shot("mic-hover")
+        model.setOverMic(false)
         model.setHoverHint(false)
+        shot("mic-music")
+        Microphone.shared.fillForSnapshots(["Discord"], off: true)
+        shot("mic-music-off")
+        model.setMenuRoom(0)
+        shot("mic-menu-long")
+        model.setMenuRoom(.infinity)
+        Microphone.shared.fillForSnapshots([], off: false)
         model.claude.fillForSnapshots()
         model.claude.dismissPermissionsForSnapshots()
         shot("small-music-agent")
@@ -534,6 +545,11 @@ enum TabsCapture {
         model.claude.fillForSnapshots(waiting: false)
         model.claude.dismissPermissionsForSnapshots()
         shot("small-agent")
+        Microphone.shared.fillForSnapshots(["Discord"], off: false)
+        model.setOverMic(true)
+        model.setOverMic(false)
+        shot("mic-agent")
+        Microphone.shared.fillForSnapshots([], off: false)
         model.claude.fillForSnapshots(waiting: false, agent: .codex)
         model.claude.dismissPermissionsForSnapshots()
         shot("small-codex")
@@ -549,7 +565,7 @@ enum TabsCapture {
 
         // The pet's newer moods, big and as beside the notch.
         let island = window.contentView!
-        let moods: [PetMood] = [.dancing, .raving, .petted, .loving, .waking]
+        let moods: [PetMood] = [.hushed, .dancing, .raving, .petted, .loving, .waking]
         window.contentView = NSHostingView(rootView: VStack(spacing: 30) {
             HStack(spacing: 20) { ForEach(Array(moods.enumerated()), id: \.offset) { PetFace(mood: $1, size: 70) } }
             HStack(spacing: 20) { ForEach(Array(moods.enumerated()), id: \.offset) { PetView(mood: $1).frame(width: 112) } }
@@ -566,6 +582,12 @@ enum TabsCapture {
         shot("home-agents")
         model.claude.clearForSnapshots()
         shot("home-quiet")
+        model.setHovering(false)
+        Microphone.shared.fillForSnapshots(["Discord"], off: true)
+        shot("mic-idle-off")
+        model.setHovering(true)
+        shot("mic-open-off")
+        Microphone.shared.fillForSnapshots([], off: false)
         for (name, card) in [("claude", IslandModel.AgentCard.limits(.claude)), ("codex", .limits(.codex)), ("sessions", .sessions(.codex))] {
             model.agentCard = card
             shot("home-limits-\(name)")
@@ -846,5 +868,288 @@ enum GlowBenchmark {
         let end = Date().addingTimeInterval(value("--for").flatMap(Double.init) ?? 40)
         while let event = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
         exit(0)
+    }
+}
+
+/// Debug aid: `NotchIsland --capture-line-yield <dir>`: the song's line shown, folded away and back, and
+/// what the window list says is under it on this screen right now. The pointer isn't touched.
+@MainActor
+enum LineYieldCapture {
+    static func runIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--capture-line-yield"), i + 1 < args.count else { return }
+        let dir = URL(fileURLWithPath: args[i + 1])
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        let saved = UserDefaults.standard.object(forKey: "showLyrics")
+        AppSettings.shared.showLyrics = true
+        let model = IslandModel()
+        model.notchSize = CGSize(width: 185, height: 32)
+        let np = NowPlaying(source: .spotify, title: "Название трека", artist: "Исполнитель", album: "Альбом", duration: 215, position: 2,
+                            isPlaying: true, volume: 60, fetchedAt: Date())
+        model.lyrics.remember(SyncedLyrics(lrc: "[00:01.00] Утро медленно плывёт\n[00:50.00] Дальше")!, for: np.trackKey)
+        let size = CGSize(width: 400, height: 100)
+        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: 40, y: 40), size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: IslandView(model: model).frame(width: size.width, height: size.height, alignment: .top).background(Color(white: 0.5)))
+        window.contentView = host
+        window.orderFrontRegardless()
+        func shot(_ name: String) {
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+            print(name, "height", model.islandSize.height, "line zone", model.lyricLineHeight ?? 0)
+            guard let layer = host.layer, let ctx = CGContext(data: nil, width: 800, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            ctx.scaleBy(x: 2, y: 2)
+            if host.isFlipped { ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1) }
+            (layer.presentation() ?? layer).render(in: ctx)
+            if let image = ctx.makeImage() {
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(name + ".png"))
+            }
+        }
+        model.fillMusicForSnapshots(np, cover: nil)
+        shot("1-shown")
+        model.setLineYields(true)
+        shot("2-pointer-near")
+        model.setLineYields(false)
+        shot("3-back")
+        model.setLineCovers(true)
+        shot("4-window-under")
+        if let screen = NSScreen.screens.first {
+            let zone = CGRect(x: screen.frame.midX - 145, y: screen.safeAreaInsets.top, width: 290, height: 28)
+            let start = Date()
+            let windows = LineCover.windows()
+            print("windows:", windows.filter { $0.layer == 0 }.count, "under the line now:", LineYield.isCovered(zone, by: windows, me: getpid()),
+                  String(format: "%.1f ms", Date().timeIntervalSince(start) * 1000))
+        }
+        UserDefaults.standard.set(saved, forKey: "showLyrics")
+        UserDefaults.standard.synchronize()
+        exit(0)
+    }
+}
+
+/// Debug aid: `NotchIsland --capture-lyric-swap <dir>`: one lyric line giving way to the next, frame by frame.
+@MainActor
+enum LyricSwapCapture {
+    private final class Line: ObservableObject { @Published var text = "♪ Я вижу свет в конце тоннеля" }
+
+    private struct Strip: View {
+        @ObservedObject var line: Line
+        var body: some View {
+            ZStack {
+                Text(line.text).font(.system(size: 12.5)).foregroundStyle(Color(red: 0.8, green: 0.85, blue: 1))
+                    .frame(width: 300, height: 20).id(line.text).transition(.lyricSwap)
+            }
+            .frame(width: 300, height: 20).clipped()
+            .background(.black)
+        }
+    }
+
+    static func runIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--capture-lyric-swap"), i + 1 < args.count else { return }
+        let dir = URL(fileURLWithPath: args[i + 1])
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        let line = Line(), size = NSSize(width: 300, height: 20)
+        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: size.width, height: size.height), styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: Strip(line: line))
+        host.frame = NSRect(origin: .zero, size: size)
+        window.contentView = host
+        window.orderFrontRegardless()
+        func pump(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        func grab() -> CGImage? {
+            guard let layer = host.layer, let ctx = CGContext(data: nil, width: 600, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            ctx.scaleBy(x: 2, y: 2)
+            (layer.presentation() ?? layer).render(in: ctx)
+            return ctx.makeImage()
+        }
+        pump(0.6)
+        var frames: [(Double, CGImage)] = []
+        let start = Date()
+        withAnimation(IslandModel.spring) { line.text = "♪ И он горит, пока мы рядом" }
+        while Date().timeIntervalSince(start) < 0.7 {
+            if let img = grab() { frames.append((Date().timeIntervalSince(start), img)) }
+            pump(1.0 / 30)
+        }
+        let W = 600 + 80, H = frames.count * 44
+        let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(NSColor.white.cgColor); ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        for (n, (t, img)) in frames.enumerated() {
+            let y = H - (n + 1) * 44
+            ctx.draw(img, in: CGRect(x: 80, y: y + 2, width: 600, height: 40))
+            NSString(string: String(format: "%.0f ms", t * 1000)).draw(at: NSPoint(x: 6, y: y + 14),
+                withAttributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.black])
+        }
+        if let out = ctx.makeImage(), let png = NSBitmapImageRep(cgImage: out).representation(using: .png, properties: [:]) {
+            try? png.write(to: dir.appendingPathComponent("lyric-swap.png"))
+        }
+        exit(0)
+    }
+}
+
+/// Debug aid: `NotchIsland --capture-translation <dir> [--cover <png>] [--download]`: made-up songs go through
+/// the real translator; the island is drawn collapsed and open. `--download` also opens the language window.
+@MainActor
+enum TranslationCapture {
+    static func runIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--capture-translation"), i + 1 < args.count else { return }
+        let dir = URL(fileURLWithPath: args[i + 1])
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        // The user's own choices come back afterwards.
+        let keys = ["showLyrics", "translateLyrics", "selectedTab"]
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        func finish() -> Never {
+            for (key, value) in zip(keys, saved) { UserDefaults.standard.set(value, forKey: key) }
+            UserDefaults.standard.synchronize()
+            exit(0)
+        }
+
+        let model = IslandModel()
+        model.notchSize = CGSize(width: 185, height: 32)
+        let cover = args.firstIndex(of: "--cover").flatMap { $0 + 1 < args.count ? NSImage(contentsOfFile: args[$0 + 1]) : nil }
+        let songs = [
+            "en": "[00:01.00] Morning is slow\n[00:20.00] I keep the kitchen light on every night in case you find your way\n[00:40.00] Oh\n[00:60.00] Leave the keys under the mat",
+            "es": "[00:01.00] La lluvia cae sobre la ventana\n[00:20.00] Debería haberte llamado ayer",
+            "ru": "[00:01.00] Дождь стучит в моё окно\n[00:20.00] Я так и не перезвонил тебе",
+        ]
+        func play(_ name: String, at position: Double) {
+            let np = NowPlaying(source: .spotify, title: "Название трека", artist: "Исполнитель " + name, album: "Альбом", duration: 215, position: position,
+                                isPlaying: true, volume: 60, fetchedAt: Date())
+            model.lyrics.remember(SyncedLyrics(lrc: songs[name]!)!, for: np.trackKey)
+            model.fillMusicForSnapshots(np, cover: cover, liked: true)
+        }
+
+        let size = CGSize(width: 900, height: 330)
+        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: size.width, height: size.height), styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: IslandView(model: model).frame(width: size.width, height: size.height, alignment: .top).background(Color(white: 0.5)))
+        host.frame = NSRect(origin: .zero, size: size)
+        window.contentView = host
+        window.orderFrontRegardless()
+        func pump(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        func shot(_ name: String) {
+            pump(1.2)
+            guard let layer = host.layer, let ctx = CGContext(data: nil, width: 1800, height: 660, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            ctx.scaleBy(x: 2, y: 2)
+            if host.isFlipped { ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1) }
+            (layer.presentation() ?? layer).render(in: ctx)
+            if let image = ctx.makeImage(), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+                try? png.write(to: dir.appendingPathComponent(name + ".png"))
+            }
+        }
+
+        AppSettings.shared.showLyrics = true
+        AppSettings.shared.translateLyrics = true
+        play("en", at: 2)
+        let start = Date()
+        while model.lyrics.translator.table.isEmpty, Date().timeIntervalSince(start) < 15 { pump(0.02) }
+        print(String(format: "translated in %.2f s", Date().timeIntervalSince(start)), model.lyrics.translator.table)
+        shot("small-short")
+        play("en", at: 21)
+        shot("small-long")
+        play("en", at: 41)
+        shot("small-same")
+        play("en", at: 61)
+        model.setHovering(true)
+        model.selectTab(.music)
+        shot("open")
+        play("en", at: 21)
+        shot("open-long")
+        AppSettings.shared.translateLyrics = false
+        shot("open-off")
+        AppSettings.shared.translateLyrics = true
+        shot("open-on-again")
+        play("es", at: 2)
+        shot("open-download")
+        print("es:", model.lyrics.translator.offer)
+        play("ru", at: 2)
+        shot("open-russian")
+        print("ru:", model.lyrics.translator.offer)
+        if args.contains("--download") {
+            play("es", at: 2)
+            pump(0.5)
+            model.lyrics.translator.download()
+            pump(4)
+            for w in NSApp.windows where w.isVisible { print("window:", w.title, w.frame.size, "sheet:", w.attachedSheet.map { "\($0.frame.size)" } ?? "none") }
+        }
+        finish()
+    }
+}
+
+/// Debug aid: `NotchIsland --capture-ray <dir>` runs the light along the island's edge for a few events,
+/// saves frames of it and prints the CPU it cost.
+@MainActor
+enum RayCapture {
+    static func runIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--capture-ray"), i + 1 < args.count else { return }
+        let dir = URL(fileURLWithPath: args[i + 1])
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        let model = IslandModel()
+        model.notchSize = CGSize(width: 185, height: 32)
+        let size = CGSize(width: 560, height: 150)
+        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: size.width, height: size.height),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: IslandView(model: model).frame(width: size.width, height: size.height, alignment: .top)
+            .background(Color(hex: "#34384F")))
+        window.contentView = host
+        window.orderFrontRegardless()
+        func pump(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        func cpu() -> Double {
+            var u = rusage()
+            getrusage(RUSAGE_SELF, &u)
+            return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+        }
+        func shot(_ name: String) {
+            guard let layer = host.layer,
+                  let ctx = CGContext(data: nil, width: Int(size.width * 2), height: Int(size.height * 2), bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            ctx.scaleBy(x: 2, y: 2)
+            if host.isFlipped { ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1) }
+            (layer.presentation() ?? layer).render(in: ctx)
+            guard let image = ctx.makeImage() else { return }
+            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(name + ".png"))
+        }
+        let events: [(String, ActivityKind, IslandActivity)] = [
+            ("claude", .agent, .agentPeek(AgentPeek(project: "NotchIsland", text: "готово", mood: .happy))),
+            ("airpods", .device, .device(DeviceEvent(name: "AirPods Pro", symbol: "airpodspro", connected: true, battery: 85))),
+            ("file", .download, .notice(Notice(symbol: "arrow.down.circle.fill", tint: .blue, title: "Макет.pdf", detail: "загружено"))),
+        ]
+        pump(1.5)
+        for (name, kind, event) in events {
+            model.post(kind, name, event, duration: 3.5)
+            pump(EdgeRayNSView.delay)
+            var at = 0.0
+            for t in [0.25, 0.5, 0.7, 0.9, 1.3] {
+                pump(t - at)
+                at = t
+                shot("\(name)-\(Int(t * 100))")
+            }
+            pump(3.2)
+        }
+        // The user's own setting stays as it was.
+        let saved = UserDefaults.standard.object(forKey: "edgeRay")
+        defer { exit(0) }
+        defer { UserDefaults.standard.set(saved, forKey: "edgeRay") }
+        for on in [false, true] {
+            model.settings.edgeRay = on
+            var spent = 0.0
+            for n in 0..<3 {
+                let before = cpu()
+                model.post(.download, "bench-\(on)-\(n)", events[2].2, duration: 2.8)
+                pump(3.6)
+                spent += cpu() - before
+            }
+            print(String(format: "ray %@: %.0f ms of CPU per event", on ? "on " : "off", spent / 3 * 1000))
+        }
     }
 }

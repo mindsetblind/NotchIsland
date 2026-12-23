@@ -17,18 +17,23 @@ extension Color {
 
 extension CoverPalette {
     init(image: NSImage) {
+        self = Self.pixels(of: image).map { .make(from: $0) } ?? .silver
+    }
+
+    /// A 24×24 thumbnail: plenty to tell a cover's colours.
+    static func pixels(of image: NSImage) -> [RGB]? {
         let side = 24
         var bytes = [UInt8](repeating: 0, count: side * side * 4)
         var rect = CGRect(x: 0, y: 0, width: side, height: side)
         guard let cg = image.cgImage(forProposedRect: &rect, context: nil, hints: nil),
               let ctx = CGContext(data: &bytes, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { self = .silver; return }
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.interpolationQuality = .medium
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
-        self = .make(from: stride(from: 0, to: bytes.count, by: 4).map {
+        return stride(from: 0, to: bytes.count, by: 4).map {
             RGB(Double(bytes[$0]) / 255, Double(bytes[$0 + 1]) / 255, Double(bytes[$0 + 2]) / 255)
-        })
+        }
     }
 }
 

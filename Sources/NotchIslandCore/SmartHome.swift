@@ -9,7 +9,7 @@ public struct HomeRoom: Equatable, Identifiable, Sendable {
     public init(id: String, name: String) { self.id = id; self.name = name }
 }
 
-public enum LampColor: Equatable, Sendable {
+public enum LampColor: Codable, Equatable, Sendable {
     case hsv(h: Double, s: Double, v: Double)   // 0…360, 0…100, 0…100
     case rgb(Int)                               // 0xRRGGBB
     case temperature(Int)                       // kelvin
