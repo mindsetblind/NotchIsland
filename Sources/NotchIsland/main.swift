@@ -482,6 +482,7 @@ MainActor.assumeIsolated {
 signal(SIGPIPE, SIG_IGN)
 
 MainActor.assumeIsolated {
+    OtherCopy.stepAsideIfNeeded()
     IntroWindow.markFirstRun()   // before the settings are read and written
     let app = NSApplication.shared
     let delegate = AppDelegate()
