@@ -362,6 +362,9 @@ private struct MusicSettings: View {
             }
             SettingsSection {
                 Toggle("Текст песни", isOn: $settings.showLyrics)
+                if #available(macOS 15, *), settings.showLyrics {
+                    Toggle("Перевод текста на русский", isOn: $settings.translateLyrics)
+                }
                 if settings.showLyrics {
                     Toggle("Текст не закрывает окна", isOn: $settings.lyricsAvoidWindows)
                         .help("Строка под вырезом видна, только когда под ней нет окна. На карточке музыки текст есть всегда")

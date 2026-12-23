@@ -60,6 +60,7 @@ struct IslandView: View {
                 }
             }
         }
+        .modifier(TranslationHost(translator: model.lyrics.translator))
         .clipShape(NotchShape(topRadius: tr, bottomRadius: model.bottomRadius))
         // A blurred shadow re-rendered on every frame of a resize is expensive, so it only
         // fades in once the island has finished opening, and fades out fast when it closes.
@@ -163,11 +164,17 @@ struct CompactIsland<Ears: View>: View {
                     .padding(.horizontal, 20)
                     .frame(width: s.width, height: IslandModel.lineHeight - 4)
                     .transition(.opacity)
-            } else if let line, let pace = line.pace, RunningLine.width(of: line.text) > s.width - 2 * RunningLine.margin {
-                RunningLine(text: line.text, color: line.color, pace: pace)
-                    .frame(width: s.width, height: IslandModel.lineHeight - 4)
-                    .id("\(pace.start) \(line.text)")
-                    .transition(.opacity)
+            } else if let line, let pace = line.pace {
+                VStack(spacing: 1) {
+                    LyricLine(text: line.text, size: 12.5, color: line.color, pace: pace, width: s.width)
+                    if let translation = line.translation {
+                        LyricLine(text: translation, size: 11.5, color: line.color.opacity(0.65), pace: pace, width: s.width)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(width: s.width, height: IslandModel.lineHeight - 4 + (line.translated ? IslandModel.translationHeight : 0))
+                .id("\(pace.start) \(line.text)")
+                .transition(.lyricSwap)
             } else if let line {
                 Text(line.text)
                     .font(.system(size: 12.5))
@@ -181,6 +188,25 @@ struct CompactIsland<Ears: View>: View {
             }
         }
         .frame(width: s.width, height: s.height, alignment: .top)
+        // A line leaving upwards stays under the notch, not over the ears.
+        .clipped()
+    }
+}
+
+/// One line of a song or its translation: centred when it fits, running with the singing when it doesn't.
+private struct LyricLine: View {
+    let text: String
+    let size: CGFloat
+    let color: Color
+    let pace: LinePace
+    let width: CGFloat
+
+    var body: some View {
+        if RunningLine.width(of: text, size: size) > width - 2 * RunningLine.margin {
+            RunningLine(text: text, color: color, pace: pace, size: size).frame(width: width, height: 16)
+        } else {
+            Text(text).font(.system(size: size)).foregroundStyle(color).lineLimit(1).frame(width: width, height: 16)
+        }
     }
 }
 
@@ -210,6 +236,29 @@ private struct VolumeLine: View {
 }
 
 // MARK: - Content transition
+
+/// One lyric line gives way to the next: the old one drifts up and fades, the new one rises from a
+/// little blur, as a line does in a lyrics view. With Reduce Motion it is a plain cross-fade.
+private struct LyricShift: ViewModifier {
+    let rise: CGFloat
+    let blur: CGFloat
+    let opacity: Double
+    func body(content: Content) -> some View {
+        content.offset(y: rise).blur(radius: blur).opacity(opacity)
+    }
+}
+
+extension AnyTransition {
+    static var lyricSwap: AnyTransition {
+        if IslandModel.reduceMotion { return .opacity.animation(.easeInOut(duration: 0.25)) }
+        return .asymmetric(
+            insertion: .modifier(active: LyricShift(rise: 9, blur: 3, opacity: 0), identity: LyricShift(rise: 0, blur: 0, opacity: 1))
+                .animation(.spring(duration: 0.45, bounce: 0.15).delay(0.12)),
+            removal: .modifier(active: LyricShift(rise: -9, blur: 2, opacity: 0), identity: LyricShift(rise: 0, blur: 0, opacity: 1))
+                .animation(.easeIn(duration: 0.16))
+        )
+    }
+}
 
 /// Fade + un-blur + slight grow from the top. Driven by a single progress value so SwiftUI
 /// interpolates all three effects together.
