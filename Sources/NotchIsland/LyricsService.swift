@@ -89,6 +89,9 @@ final class LyricsService: ObservableObject {
         if chorus != self.chorus { self.chorus = chorus }
     }
 
+    /// Debug aid: words for a made-up track.
+    func remember(_ lyrics: SyncedLyrics, for key: String) { cache.set(lyrics, for: key) }
+
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 10
