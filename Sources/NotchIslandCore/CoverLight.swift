@@ -3,9 +3,15 @@ import Foundation
 /// The room in the colours of the playing cover: which colours, and which lamp gets which.
 public enum CoverLight {
     /// Lamp colour: hue 0…359, saturation 0…100.
-    public struct Hue: Equatable, Sendable {
+    public struct Hue: Codable, Equatable, Sendable {
         public var h: Int, s: Int
         public init(h: Int, s: Int) { self.h = h; self.s = s }
+    }
+
+    /// What a lamp was before the music, and the colour it was given.
+    public struct Painted: Codable, Equatable, Sendable {
+        public let was: LampColor?, hue: Hue
+        public init(was: LampColor?, hue: Hue) { self.was = was; self.hue = hue }
     }
 
     /// Up to `count` vivid colours of a cover, the strongest first. A colour that covers little of it

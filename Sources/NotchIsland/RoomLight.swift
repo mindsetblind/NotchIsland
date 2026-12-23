@@ -11,7 +11,15 @@ final class RoomLight {
     private let home = SmartHomeController.shared
     private let settings = AppSettings.shared
     /// What each lamp was before the music, and the colour it was given.
-    private var painted: [String: (was: LampColor?, hue: CoverLight.Hue)] = [:]
+    /// Kept on disk: the app may be updated or restarted while the room is coloured.
+    private var painted = UserDefaults.standard.data(forKey: RoomLight.key)
+        .flatMap { try? JSONDecoder().decode([String: CoverLight.Painted].self, from: $0) } ?? [:] {
+        didSet {
+            guard painted != oldValue else { return }
+            UserDefaults.standard.set(painted.isEmpty ? nil : try? JSONEncoder().encode(painted), forKey: Self.key)
+        }
+    }
+    private static let key = "paintedLamps"
     private var lastTrack: String?
     private var pending: Task<Void, Never>?
     private var watching: [AnyCancellable] = []
@@ -28,6 +36,8 @@ final class RoomLight {
                 Task { @MainActor in on ? self?.update(force: true) : self?.restore() }
             },
         ]
+        // Turned off or restarted before the lamps went back.
+        if !settings.coverLight, !painted.isEmpty { restore() }
     }
 
     private func update(force: Bool = false) {
@@ -56,7 +66,7 @@ final class RoomLight {
         for (id, action) in commands {
             guard case let .hsv(h, s, _) = action else { continue }
             let was = painted[id]?.was ?? lamps.first { $0.id == id }?.color
-            painted[id] = (was, CoverLight.Hue(h: h, s: s))
+            painted[id] = CoverLight.Painted(was: was, hue: CoverLight.Hue(h: h, s: s))
         }
         debugLog("room light: \(hues.map { "\($0.h)/\($0.s)" }) → \(commands.count) lamps")
         home.apply(commands, byHand: false)

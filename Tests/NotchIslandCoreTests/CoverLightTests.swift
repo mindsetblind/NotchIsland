@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import NotchIslandCore
 
@@ -47,5 +48,14 @@ struct CoverLightTests {
         #expect(CoverLight.restore(stillOurs, was: .temperature(2700), painted: painted) == .temperature(2700))
         let changed = HomeLamp(id: "a", name: "A", isOn: true, color: .hsv(h: 120, s: 50, v: 100), colorModel: "hsv")
         #expect(CoverLight.restore(changed, was: .temperature(2700), painted: painted) == nil)
+    }
+
+    @Test func whatALampWasSurvivesARestart() throws {
+        let saved: [String: CoverLight.Painted] = [
+            "a": .init(was: .temperature(2700), hue: .init(h: 220, s: 90)),
+            "b": .init(was: .hsv(h: 10, s: 80, v: 60), hue: .init(h: 5, s: 70)),
+            "c": .init(was: nil, hue: .init(h: 1, s: 65)),
+        ]
+        #expect(try JSONDecoder().decode([String: CoverLight.Painted].self, from: JSONEncoder().encode(saved)) == saved)
     }
 }
