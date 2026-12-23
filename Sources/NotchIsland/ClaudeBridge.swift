@@ -201,14 +201,15 @@ final class ClaudeMonitor: ObservableObject {
             var byte: UInt8 = 0
             if recv(ask.connection, &byte, 1, MSG_PEEK) <= 0 { self?.dropPermission(ask) }
         }
+        // The descriptor is closed only once nothing watches it: its number may be reused at once.
+        source.setCancelHandler { close(ask.connection) }
         hangupWatchers[ask.id] = source
         source.resume()
     }
 
     private func dropPermission(_ ask: PermissionAsk) {
         guard permissions.contains(ask) else { return }
-        hangupWatchers.removeValue(forKey: ask.id)?.cancel()
-        close(ask.connection)
+        hangupWatchers.removeValue(forKey: ask.id)?.cancel()   // closes the connection
         debugLog("\(ask.agent.rawValue): permission request withdrawn")
         withAnimation(IslandModel.close) {
             permissions.removeAll { $0.id == ask.id }
@@ -226,7 +227,6 @@ final class ClaudeMonitor: ObservableObject {
     func answer(_ ask: PermissionAsk, _ answer: Answer) {
         Usage.track(.agentPermissionAnswered)
         guard permissions.contains(ask) else { return }
-        hangupWatchers.removeValue(forKey: ask.id)?.cancel()
         var decision: [String: Any]?
         switch answer {
         case .allow:
@@ -247,7 +247,7 @@ final class ClaudeMonitor: ObservableObject {
             data.append(0x0A)
             _ = data.withUnsafeBytes { write(ask.connection, $0.baseAddress, data.count) }
         }
-        close(ask.connection)
+        hangupWatchers.removeValue(forKey: ask.id)?.cancel()   // closes the connection
 
         withAnimation(IslandModel.close) {
             permissions.removeAll { $0.id == ask.id }
