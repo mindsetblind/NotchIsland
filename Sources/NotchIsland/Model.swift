@@ -47,6 +47,10 @@ final class IslandModel: ObservableObject {
     @Published private(set) var hovering = false
     /// Pointer is over the notch but hasn't expanded it yet: the island "swells" a little.
     @Published private(set) var hoverHint = false
+    /// The pointer is where the song's line hangs: the line folds away, see `LineYield`.
+    @Published private(set) var lineYields = false
+    /// "Текст не закрывает окна" is on and there is a window under the line.
+    @Published private(set) var lineCovers = false
     /// Decides what the collapsed island shows (live activities + timed alerts).
     let activities = IslandActivities.live()
     private var activityObservers: [AnyCancellable] = []
@@ -341,6 +345,26 @@ final class IslandModel: ObservableObject {
         }
     }
 
+    /// Music or agents beside the notch: only the menu-bar strip belongs to the island, clicks on the
+    /// line below go to the window under it.
+    var onlyStripIsMine: Bool { state == .music || state == .agent }
+
+    /// How tall the song's line is, or would be if it hadn't folded away; nil when there are no words.
+    var lyricLineHeight: CGFloat? {
+        guard onlyStripIsMine, settings.showLyrics, lyrics.status == .found, let np = nowPlaying, np.isPlaying || state == .music else { return nil }
+        return Self.lineHeight + (lyrics.translator.table.isEmpty ? 0 : Self.translationHeight)
+    }
+
+    func setLineYields(_ value: Bool) {
+        guard value != lineYields else { return }
+        withAnimation(Self.spring) { lineYields = value }
+    }
+
+    func setLineCovers(_ value: Bool) {
+        guard value != lineCovers else { return }
+        withAnimation(Self.spring) { lineCovers = value }
+    }
+
     private func compact(_ state: IslandState) -> CGSize {
         let ears = ears(for: state)
         return CGSize(width: notchSize.width + ears.left + ears.right, height: notchSize.height + (compactLine(state).map { Self.lineHeight + ($0.translated ? Self.translationHeight : 0) } ?? 0))
@@ -373,6 +397,7 @@ final class IslandModel: ObservableObject {
                 if hoverHint, settings.openMode == .click {
                     return CompactLine(text: [np.title, np.artist].filter { !$0.isEmpty }.joined(separator: " · "), color: Color(coverPalette.soft))
                 }
+                guard !lineYields, !lineCovers else { return nil }
                 return lyrics.line.map { CompactLine(text: "♪ " + $0, color: Color(coverPalette.soft), pace: lyrics.pace,
                                                       translation: lyrics.translation, translated: !lyrics.translator.table.isEmpty) }
             }

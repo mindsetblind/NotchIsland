@@ -3,7 +3,7 @@ import ApplicationServices
 import SwiftUI
 
 /// "Cleaning mode": black full-screen overlay on every display that swallows keyboard, mouse and
-/// trackpad input, so the screen and keyboard can be wiped. Exit: hold Esc for 2 s, or wait for the timer.
+/// trackpad input, so the screen and keyboard can be wiped. Exit: hold Esc for a second, or wait for the timer.
 ///
 /// Without any permission: app switching, Force Quit, Dock and menu bar are disabled via presentation
 /// options and all key/mouse events land in our window. With Accessibility granted, an event tap also
@@ -189,7 +189,7 @@ private struct CleaningOverlay: View {
                 HStack(spacing: 10) {
                     EscHoldRing(pressedAt: mode.escPressedAt)
                         .frame(width: 18, height: 18)
-                    Text("Удерживай Esc 2 секунды, чтобы выйти")
+                    Text("Удерживай Esc, чтобы выйти")
                 }
                 .font(.system(size: 14))
                 if !mode.blocksMediaKeys {

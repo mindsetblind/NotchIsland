@@ -845,6 +845,62 @@ enum GlowBenchmark {
     }
 }
 
+/// Debug aid: `NotchIsland --capture-line-yield <dir>`: the song's line shown, folded away and back, and
+/// what the window list says is under it on this screen right now. The pointer isn't touched.
+@MainActor
+enum LineYieldCapture {
+    static func runIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--capture-line-yield"), i + 1 < args.count else { return }
+        let dir = URL(fileURLWithPath: args[i + 1])
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        let saved = UserDefaults.standard.object(forKey: "showLyrics")
+        AppSettings.shared.showLyrics = true
+        let model = IslandModel()
+        model.notchSize = CGSize(width: 185, height: 32)
+        let np = NowPlaying(source: .spotify, title: "Название трека", artist: "Исполнитель", album: "Альбом", duration: 215, position: 2,
+                            isPlaying: true, volume: 60, fetchedAt: Date())
+        model.lyrics.remember(SyncedLyrics(lrc: "[00:01.00] Утро медленно плывёт\n[00:50.00] Дальше")!, for: np.trackKey)
+        let size = CGSize(width: 400, height: 100)
+        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: 40, y: 40), size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: IslandView(model: model).frame(width: size.width, height: size.height, alignment: .top).background(Color(white: 0.5)))
+        window.contentView = host
+        window.orderFrontRegardless()
+        func shot(_ name: String) {
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+            print(name, "height", model.islandSize.height, "line zone", model.lyricLineHeight ?? 0)
+            guard let layer = host.layer, let ctx = CGContext(data: nil, width: 800, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            ctx.scaleBy(x: 2, y: 2)
+            if host.isFlipped { ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1) }
+            (layer.presentation() ?? layer).render(in: ctx)
+            if let image = ctx.makeImage() {
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(name + ".png"))
+            }
+        }
+        model.fillMusicForSnapshots(np, cover: nil)
+        shot("1-shown")
+        model.setLineYields(true)
+        shot("2-pointer-near")
+        model.setLineYields(false)
+        shot("3-back")
+        model.setLineCovers(true)
+        shot("4-window-under")
+        if let screen = NSScreen.screens.first {
+            let zone = CGRect(x: screen.frame.midX - 145, y: screen.safeAreaInsets.top, width: 290, height: 28)
+            let start = Date()
+            let windows = LineCover.windows()
+            print("windows:", windows.filter { $0.layer == 0 }.count, "under the line now:", LineYield.isCovered(zone, by: windows, me: getpid()),
+                  String(format: "%.1f ms", Date().timeIntervalSince(start) * 1000))
+        }
+        UserDefaults.standard.set(saved, forKey: "showLyrics")
+        UserDefaults.standard.synchronize()
+        exit(0)
+    }
+}
+
 /// Debug aid: `NotchIsland --capture-lyric-swap <dir>`: one lyric line giving way to the next, frame by frame.
 @MainActor
 enum LyricSwapCapture {

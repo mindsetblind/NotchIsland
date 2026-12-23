@@ -365,6 +365,10 @@ private struct MusicSettings: View {
                 if #available(macOS 15, *), settings.showLyrics {
                     Toggle("Перевод текста на русский", isOn: $settings.translateLyrics)
                 }
+                if settings.showLyrics {
+                    Toggle("Текст не закрывает окна", isOn: $settings.lyricsAvoidWindows)
+                        .help("Строка под вырезом видна, только когда под ней нет окна. На карточке музыки текст есть всегда")
+                }
                 Toggle("Играет что-то одно", isOn: $settings.onePlayerAtATime)
                 Toggle("Помнить, что играло", isOn: $settings.musicDiary)
                 if settings.musicDiary {
