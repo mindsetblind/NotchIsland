@@ -20,6 +20,7 @@ enum SmartHomeError: LocalizedError {
 
 // MARK: - Yandex OAuth (PKCE, no client secret) + Smart Home API
 
+@MainActor
 final class YandexSmartHome {
     static let port: UInt16 = 8974
     static let redirectURI = "http://127.0.0.1:\(port)/callback"
@@ -148,9 +149,23 @@ final class YandexSmartHome {
     private func validToken() async throws -> String {
         guard let token = SecretStore.get("yandex-access") else { throw SmartHomeError.notLoggedIn }
         let expires = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: Self.expiresKey))
-        guard Date() > expires, let refresh = SecretStore.get("yandex-refresh"), let clientID else { return token }
-        try await requestToken(["grant_type": "refresh_token", "refresh_token": refresh, "client_id": clientID])
-        return SecretStore.get("yandex-access") ?? token
+        guard Date() > expires else { return token }
+        return try await freshToken(insteadOf: token) ?? token
+    }
+
+    private let refresh = SharedRefresh<Void>()
+
+    /// A new token in place of `old`; nil when there is nothing to refresh with. Requests that need it at the
+    /// same time share one refresh: the refresh token may work only once.
+    private func freshToken(insteadOf old: String) async throws -> String? {
+        if let current = SecretStore.get("yandex-access"), current != old { return current }
+        guard let clientID else { return nil }
+        if !refresh.isRunning, SecretStore.get("yandex-refresh") == nil { return nil }
+        try await refresh.run { [self] in
+            guard let token = SecretStore.get("yandex-refresh") else { throw SmartHomeError.notLoggedIn }
+            try await requestToken(["grant_type": "refresh_token", "refresh_token": token, "client_id": clientID])
+        }
+        return SecretStore.get("yandex-access")
     }
 
     private func perform(_ req: URLRequest) async throws -> (Data, Int) {
@@ -167,13 +182,20 @@ final class YandexSmartHome {
 
     private func call(_ path: String, body: Data? = nil) async throws -> Data {
         var req = URLRequest(url: URL(string: Self.api + path)!)
-        req.setValue("Bearer \(try await validToken())", forHTTPHeaderField: "Authorization")
+        let token = try await validToken()
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let body {
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = body
         }
-        let (data, status) = try await perform(req)
+        var (data, status) = try await perform(req)
+        // Turned down before its time: get a new token and ask once more before saying "log in again".
+        if status == 401, let fresh = try await freshToken(insteadOf: token) {
+            debugLog("yandex: 401, retrying with a new token")
+            req.setValue("Bearer \(fresh)", forHTTPHeaderField: "Authorization")
+            (data, status) = try await perform(req)
+        }
         if status == 401 { logout(); throw SmartHomeError.notLoggedIn }
         guard (200..<300).contains(status) else { throw SmartHomeError.http(status) }
         return data
@@ -218,6 +240,7 @@ final class SmartHomeController: ObservableObject {
     @Published private(set) var unreachable: Set<String> = []
 
     private var poll: Timer?
+    private var refreshing = false, refreshAgain = false
     /// After a command, polling must not briefly show the old state the cloud still reports.
     private var holdUntil: [String: Date] = [:]
     private var sliderTask: Task<Void, Never>?
@@ -309,12 +332,19 @@ final class SmartHomeController: ObservableObject {
     }
 
     func refresh(quiet: Bool = false) {
-        guard loggedIn, !loading else { return }
+        guard loggedIn else { return }
         if !quiet { loading = true }
+        // One request at a time; asked meanwhile, it looks once more afterwards, as the answer may be old by then.
+        guard !refreshing else { return refreshAgain = refreshAgain || !quiet }
+        refreshing = true
         Task {
-            defer { loading = false }
+            defer {
+                refreshing = false
+                if refreshAgain { refreshAgain = false; refresh() } else { loading = false }
+            }
             do {
                 var fresh = try await yandex.snapshot()
+                guard loggedIn else { return }   // logged out while waiting
                 // Keep what we just commanded until the cloud catches up.
                 let now = Date()
                 for (id, until) in holdUntil where until > now {
@@ -363,9 +393,9 @@ final class SmartHomeController: ObservableObject {
         }
     }
 
-    func apply(_ commands: [(lampID: String, action: LampAction)]) {
+    func apply(_ commands: [(lampID: String, action: LampAction)], byHand: Bool = true) {
         guard !commands.isEmpty else { return }
-        Usage.track(.lampToggled)
+        if byHand { Usage.track(.lampToggled) }
         for (id, action) in commands {
             snapshot = YandexHome.applying(action, to: id, in: snapshot)
             holdUntil[id] = Date().addingTimeInterval(8)
