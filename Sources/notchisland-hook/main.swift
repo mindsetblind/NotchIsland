@@ -36,6 +36,9 @@ if let i = CommandLine.arguments.firstIndex(of: "--source"), i + 1 < CommandLine
 
 let fd = socket(AF_UNIX, SOCK_STREAM, 0)
 guard fd >= 0 else { quietExit() }
+// The island may hang up before the whole event is written: that must not kill the hook with a signal.
+var noSignal: Int32 = 1
+setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
 var addr = sockaddr_un()
 addr.sun_family = sa_family_t(AF_UNIX)
 let pathBytes = Array(socketPath.utf8CString)
@@ -69,8 +72,10 @@ while true {
     if buffer[0..<n].contains(0x0A) { break }
 }
 close(fd)
+// Only a decision goes to the agent; "the event was too long" and the like is not one.
 if let line = String(data: response, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-   !line.isEmpty, line != "{}" {
+   let answer = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
+   answer["hookSpecificOutput"] != nil {
     print(line)
 }
 exit(0)

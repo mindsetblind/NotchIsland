@@ -90,6 +90,7 @@ private struct EyesShape {
         case .petted: size = CGSize(width: h * 0.44, height: h * 0.2); dy = h * 0.08
         case .loving: size = CGSize(width: h * 0.56, height: h * 0.52); gap = h * 0.14
         case .waking: size = CGSize(width: h * 0.36, height: h * 0.12); dy = h * 0.2
+        case .hushed: size.height = h * 0.46; dy = h * 0.18
         default: break
         }
     }
@@ -105,6 +106,12 @@ private struct EyesShape {
         switch mood {
         case .petted: return [-1, 1].map { oval(mid.x + $0 * h * 0.52, mid.y - h * 0.2, h * 0.26, h * 0.15, Self.pink) }
         case .waking: return [oval(mid.x, mid.y - h * 0.18, h * 0.28, h * 0.36, nil)]
+        case .hushed:
+            // Lips sealed: a small x.
+            let side = h * 0.2, p = CGMutablePath()
+            p.addLines(between: [.zero, CGPoint(x: side, y: side)])
+            p.addLines(between: [CGPoint(x: 0, y: side), CGPoint(x: side, y: 0)])
+            return [Part(frame: CGRect(x: mid.x - side / 2, y: mid.y - h * 0.38, width: side, height: side), path: p, lineWidth: h * 0.09)]
         default: return []
         }
     }
@@ -276,7 +283,11 @@ final class EyesNSView: NSView {
             e.bounds = CGRect(origin: .zero, size: part.frame.size)
             e.position = CGPoint(x: part.frame.midX, y: part.frame.midY)
             e.path = part.path
-            e.fillColor = NSColor(part.color ?? look.color).cgColor
+            let color = NSColor(part.color ?? look.color).cgColor
+            e.lineWidth = part.lineWidth
+            e.lineCap = .round
+            e.fillColor = part.lineWidth > 0 ? nil : color
+            e.strokeColor = part.lineWidth > 0 ? color : nil
             e.opacity = part.color == nil ? 0.9 : 0.75
         }
         for (e, part) in zip(eyes, parts) {

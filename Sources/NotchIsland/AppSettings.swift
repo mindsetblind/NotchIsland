@@ -28,6 +28,8 @@ final class AppSettings: ObservableObject {
     @Published var showCompactMusic: Bool { didSet { save(showCompactMusic, "showCompactMusic") } }
     /// Starting Spotify pauses a YouTube video and vice versa — only one plays at a time.
     @Published var onePlayerAtATime: Bool { didSet { save(onePlayerAtATime, "onePlayerAtATime") } }
+    /// Light runs along the notch's edge when something happens.
+    @Published var edgeRay: Bool { didSet { save(edgeRay, "edgeRay") } }
     @Published var showChargingPeek: Bool { didSet { save(showChargingPeek, "showChargingPeek") } }
     @Published var showBluetoothPeek: Bool { didSet { save(showBluetoothPeek, "showBluetoothPeek") } }
     @Published var showDrivePeek: Bool { didSet { save(showDrivePeek, "showDrivePeek") } }
@@ -111,6 +113,12 @@ final class AppSettings: ObservableObject {
     @Published var ideaTempo: Int { didSet { save(ideaTempo, "ideaTempo") } }
     /// The line being sung (asks lrclib.net, so off until turned on).
     @Published var showLyrics: Bool { didSet { save(showLyrics, "showLyrics") } }
+    /// The line under the notch shows only over the free desktop.
+    @Published var lyricsAvoidWindows: Bool { didSet { save(lyricsAvoidWindows, "lyricsAvoidWindows") } }
+    @Published var translateLyrics: Bool { didSet { save(translateLyrics, "translateLyrics") } }
+    /// The microphone beside the notch while an app listens, and its key.
+    @Published var micSwitch: Bool { didSet { save(micSwitch, "micSwitch") } }
+    @Published var micHotKey: Bool { didSet { save(micHotKey, "micHotKey") } }
     /// "Лимит почти кончился" at 90 %.
     @Published var agentLimitAlert: Bool { didSet { save(agentLimitAlert, "agentLimitAlert") } }
     /// Picture shown instead of a cover that hasn't loaded (user's choice, else the bundled one).
@@ -124,6 +132,7 @@ final class AppSettings: ObservableObject {
         hotKeyEnabled = bool("hotKeyEnabled", true)
         showCompactMusic = bool("showCompactMusic", true)
         onePlayerAtATime = bool("onePlayerAtATime", true)
+        edgeRay = bool("edgeRay", true)
         showChargingPeek = bool("showChargingPeek", true)
         showBluetoothPeek = bool("showBluetoothPeek", true)
         showDrivePeek = bool("showDrivePeek", true)
@@ -149,6 +158,10 @@ final class AppSettings: ObservableObject {
         ideaMetronome = bool("ideaMetronome", true)
         ideaTempo = d.object(forKey: "ideaTempo") as? Int ?? 140
         showLyrics = bool("showLyrics", false)
+        lyricsAvoidWindows = bool("lyricsAvoidWindows", false)
+        translateLyrics = bool("translateLyrics", false)
+        micSwitch = bool("micSwitch", true)
+        micHotKey = bool("micHotKey", true)
         agentLimitAlert = bool("agentLimitAlert", true)
         deskWidget = bool("deskWidget", false)
         usageStats = bool("usageStats", true)

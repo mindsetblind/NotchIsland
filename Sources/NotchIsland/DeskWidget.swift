@@ -229,6 +229,7 @@ struct DeskWidgetView: View {
             return n > 1 ? "Claude работает · \(n)" : "Claude работает"
         case .happy: return "Доволен"
         case .petted: return "Мурчит"
+        case .hushed: return "Молчит, микрофон выключен"
         case .loving: return "Любимый трек"
         case .dancing, .raving:
             guard let track = model.nowPlaying, !track.title.isEmpty else { return "Слушает музыку" }
