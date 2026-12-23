@@ -11,7 +11,8 @@ NOTES=${2:-"Исправления и улучшения."}
 DRY=${3:-}
 [[ -z "$VERSION" ]] && { echo "usage: ./release.sh <version> [notes] [--dry]"; exit 1; }
 if [[ "$DRY" != "--dry" ]]; then
-    git diff --quiet && git diff --cached --quiet || { echo "Сначала закоммить изменения."; exit 1; }
+    # New files count too: the build would have them, the tag wouldn't.
+    [[ -z "$(git status --porcelain)" ]] || { echo "Сначала закоммить изменения."; exit 1; }
     git rev-parse "v$VERSION" >/dev/null 2>&1 && { echo "Версия $VERSION уже выпущена."; exit 1; }
 fi
 
@@ -21,9 +22,13 @@ swift test -q || { echo "Тесты не прошли — релиз отмен�
 
 REPO=$(git remote get-url origin | sed -E 's#.*github.com[:/](.*)\.git$#\1#; s#.*github.com[:/](.*)$#\1#')
 PB=/usr/libexec/PlistBuddy
-OLD_VERSION=$($PB -c "Print CFBundleShortVersionString" Info.plist)
 OLD_BUILD=$($PB -c "Print CFBundleVersion" Info.plist)
 BUILD=$(( OLD_BUILD + 1 ))
+# Until the release is committed, any exit (a failure, Ctrl-C, a dry run) puts Info.plist back as it was.
+PLIST_BACKUP=$(mktemp)
+cp Info.plist $PLIST_BACKUP
+trap 'cp $PLIST_BACKUP Info.plist; rm -f $PLIST_BACKUP' EXIT
+trap 'exit 1' INT TERM
 $PB -c "Set CFBundleShortVersionString $VERSION" -c "Set CFBundleVersion $BUILD" Info.plist
 
 ./package.sh
@@ -32,6 +37,10 @@ rm -f $ZIP
 ditto -c -k --sequesterRsrc --keepParent dist/NotchIsland.app $ZIP
 SIGNATURE=$(.build/artifacts/sparkle/Sparkle/bin/sign_update $ZIP)   # sparkle:edSignature="…" length="…"
 URL="https://github.com/$REPO/releases/download/v$VERSION/NotchIsland-$VERSION.zip"
+# The notes are plain text inside HTML.
+HTML_NOTES=${NOTES//&/&amp;}
+HTML_NOTES=${HTML_NOTES//</&lt;}
+HTML_NOTES=${HTML_NOTES//>/&gt;}
 DATE=$(LC_ALL=en_US.UTF-8 date -u "+%a, %d %b %Y %H:%M:%S +0000")
 cat > dist/appcast.xml <<XML
 <?xml version="1.0" encoding="utf-8"?>
@@ -44,7 +53,7 @@ cat > dist/appcast.xml <<XML
       <sparkle:version>$BUILD</sparkle:version>
       <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[<p>${NOTES//$'\n'/<br>}</p>]]></description>
+      <description><![CDATA[<p>${HTML_NOTES//$'\n'/<br>}</p>]]></description>
       <enclosure url="$URL" type="application/octet-stream" $SIGNATURE/>
     </item>
   </channel>
@@ -52,12 +61,10 @@ cat > dist/appcast.xml <<XML
 XML
 echo "Готово в dist/: $ZIP, NotchIsland.dmg, appcast.xml (версия $VERSION, сборка $BUILD)"
 
-if [[ "$DRY" == "--dry" ]]; then
-    # A dry run doesn't keep the version bump.
-    $PB -c "Set CFBundleShortVersionString $OLD_VERSION" -c "Set CFBundleVersion $OLD_BUILD" Info.plist
-    exit 0
-fi
+[[ "$DRY" == "--dry" ]] && exit 0
 git commit -q -m "Release $VERSION" Info.plist
+trap - EXIT INT TERM
+rm -f $PLIST_BACKUP
 git tag "v$VERSION"
 git push -q && git push -q origin "v$VERSION"
 gh release create "v$VERSION" "$ZIP" dist/NotchIsland.dmg dist/appcast.xml -R "$REPO" \
