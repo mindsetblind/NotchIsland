@@ -112,6 +112,8 @@ final class DownloadsWatcher {
         for name in added.sorted() {
             guard !name.hasPrefix("."), !Self.partialExtensions.contains((name as NSString).pathExtension.lowercased()) else { continue }
             let url = folder.appendingPathComponent(name)
+            // A folder made by hand or a file saved here from an editor is not a download.
+            guard DownloadedFile.isDownload(url) else { continue }
             onFinished?(url)
         }
     }

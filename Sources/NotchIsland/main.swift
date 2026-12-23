@@ -340,8 +340,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func systemDidWake() {
         layoutPanel()
         panel.orderFrontRegardless()
+        // "The Mac woke" and "the display woke" come in a pair: the world is asked once.
+        if let last = lastWake, Date().timeIntervalSince(last) < 5 { return }
+        lastWake = Date()
         model.systemDidWake()
     }
+    private var lastWake: Date?
 
     // MARK: File drag → AirDrop
 
@@ -498,6 +502,7 @@ MainActor.assumeIsolated {
 signal(SIGPIPE, SIG_IGN)
 
 MainActor.assumeIsolated {
+    OtherCopy.stepAsideIfNeeded()
     IntroWindow.markFirstRun()   // before the settings are read and written
     let app = NSApplication.shared
     let delegate = AppDelegate()

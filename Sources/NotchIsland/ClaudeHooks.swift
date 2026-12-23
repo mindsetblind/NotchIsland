@@ -33,7 +33,7 @@ enum AgentHooks {
     /// The helper inside the installed app bundle.
     static func hookCommand(_ agent: CodingAgent) -> String {
         let path = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/notchisland-hook").path
-        return agent == .codex ? "'\(path)' --source codex" : "'\(path)'"
+        return HookCommand.make(path: path, source: agent == .codex ? "codex" : nil)
     }
 
     private static let marker = "notchisland-hook"
@@ -68,11 +68,15 @@ enum AgentHooks {
 
     static var anyInstalled: Bool { CodingAgent.allCases.contains { isInstalled($0) } }
 
+    /// Hooks that point to a helper that is gone (the app was moved) don't count: "Подключить" writes them anew.
     static func isInstalled(_ agent: CodingAgent) -> Bool {
         guard let hooks = (try? readSettings(agent))?["hooks"] as? [String: Any] else { return false }
         return hooks.values.contains { groups in
             (groups as? [[String: Any]] ?? []).contains { group in
-                (group["hooks"] as? [[String: Any]] ?? []).contains { ($0["command"] as? String)?.contains(marker) == true }
+                (group["hooks"] as? [[String: Any]] ?? []).contains {
+                    guard let command = $0["command"] as? String, command.contains(marker) else { return false }
+                    return HookCommand.path(in: command).map(FileManager.default.isExecutableFile) ?? true
+                }
             }
         }
     }
