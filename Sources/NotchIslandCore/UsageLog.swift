@@ -37,7 +37,7 @@ public struct UsageLog: Codable, Equatable, Sendable {
     }
 
     public mutating func prune(now: Date = Date(), calendar: Calendar = .current) {
-        guard let cutoff = calendar.date(byAdding: .day, value: -keepDays, to: now) else { return }
+        guard let cutoff = calendar.date(byAdding: .day, value: 1 - keepDays, to: now) else { return }
         let oldest = Self.dayKey(cutoff, calendar: calendar)
         days = days.filter { $0.key >= oldest }
     }

@@ -47,9 +47,16 @@ final class IslandModel: ObservableObject {
     @Published private(set) var hovering = false
     /// Pointer is over the notch but hasn't expanded it yet: the island "swells" a little.
     @Published private(set) var hoverHint = false
+    /// The pointer is where the song's line hangs: the line folds away, see `LineYield`.
+    @Published private(set) var lineYields = false
+    /// "Текст не закрывает окна" is on and there is a window under the line.
+    @Published private(set) var lineCovers = false
     /// Decides what the collapsed island shows (live activities + timed alerts).
     let activities = IslandActivities.live()
     private var activityObservers: [AnyCancellable] = []
+    /// The latest light along the notch's edge.
+    @Published private(set) var ray: EdgeRay?
+    private var rayGate = RayGate()
     /// Recently picked colors as "#RRGGBB", newest first (persisted).
     @Published private(set) var colorHistory: [String] = UserDefaults.standard.stringArray(forKey: "colorHistory") ?? []
     private var colorSampler: NSColorSampler?
@@ -71,7 +78,7 @@ final class IslandModel: ObservableObject {
         didSet {
             let playing = nowPlaying?.isPlaying == true
             if playing { lastPlayedAt = Date() }
-            lyrics.update(nowPlaying, enabled: settings.showLyrics)
+            lyrics.update(nowPlaying, enabled: settings.showLyrics, translate: settings.translateLyrics)
             if oldValue?.trackKey != nowPlaying?.trackKey { refreshLiked() }
             guard (oldValue?.isPlaying == true) != playing || (nowPlaying == nil) != (oldValue == nil) else { return }
             musicRest?.cancel()
@@ -185,7 +192,7 @@ final class IslandModel: ObservableObject {
         settingsObserver = settings.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.lyrics.update(self.nowPlaying, enabled: self.settings.showLyrics)
+                self.lyrics.update(self.nowPlaying, enabled: self.settings.showLyrics, translate: self.settings.translateLyrics)
                 withAnimation(Self.spring) {
                     self.applyActivitySettings()
                     self.objectWillChange.send()
@@ -194,13 +201,14 @@ final class IslandModel: ObservableObject {
         }
         setUpActivities()
         lyricsObserver = lyrics.$line.removeDuplicates().map { _ in }
-            .merge(with: lyrics.$status.removeDuplicates().map { _ in }, lyrics.$pace.removeDuplicates().map { _ in }).dropFirst(3).sink { [weak self] _ in
+            .merge(with: lyrics.$status.removeDuplicates().map { _ in }, lyrics.$pace.removeDuplicates().map { _ in })
+            .merge(with: lyrics.$translation.removeDuplicates().map { _ in }, lyrics.translator.$offer.removeDuplicates().map { _ in }).dropFirst(5).sink { [weak self] _ in
             // The published value is set right after this: re-render on the next turn.
             DispatchQueue.main.async { withAnimation(Self.spring) { self?.objectWillChange.send() } }
         }
         lyrics.onLoaded = { [weak self] in
             guard let self else { return }
-            self.lyrics.update(self.nowPlaying, enabled: self.settings.showLyrics)
+            self.lyrics.update(self.nowPlaying, enabled: self.settings.showLyrics, translate: self.settings.translateLyrics)
         }
         historyObserver = AgentHistoryStore.shared.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
     }
@@ -216,6 +224,7 @@ final class IslandModel: ObservableObject {
         applyActivitySettings()
         activityObservers = [
             activities.objectWillChange.sink { [weak self] in self?.objectWillChange.send() },
+            activities.$current.sink { [weak self] item in self?.lightEdge(for: item) },
             claude.$sessions.combineLatest(claude.$permissions).sink { [weak self] sessions, permissions in
                 let busy = !permissions.isEmpty || sessions.contains { $0.status == .working || $0.status == .waiting }
                 self?.activities.setLive(ActivityID(.agent), .agent, active: busy)
@@ -230,6 +239,14 @@ final class IslandModel: ObservableObject {
             self.post(.clipboard, "", .notice(Notice(symbol: "doc.on.clipboard", tint: .green, title: "Скопировано",
                                                        detail: item.preview, tab: .clipboard)), duration: 1.8)
         }
+    }
+
+    /// An event lights the edge of the notch once, unless the island is open.
+    private func lightEdge(for item: Activity<IslandActivity>?) {
+        guard settings.edgeRay, let item, item.isAlert, item.id.kind != .clipboard,
+              let color = item.payload.rayColor, rayGate.fires(item.id, at: Date()),
+              !isLarge, !screenLocked, !Self.reduceMotion else { return }
+        ray = EdgeRay(id: (ray?.id ?? 0) + 1, color: color)
     }
 
     /// What the user switched off in Settings, and their order of live activities.
@@ -301,6 +318,7 @@ final class IslandModel: ObservableObject {
     static let cardHeight: CGFloat = 176
     static let tabBarHeight: CGFloat = 34
     static let lineHeight: CGFloat = 28     // the text line under the collapsed island
+    static let translationHeight: CGFloat = 17   // a song's translation under its line
     static let artworkSize: CGFloat = 92
     static let contentTop: CGFloat = 10     // below the header row (its text already sits mid-row)
     static let contentBottom: CGFloat = 14
@@ -340,9 +358,29 @@ final class IslandModel: ObservableObject {
         }
     }
 
+    /// Music or agents beside the notch: only the menu-bar strip belongs to the island, clicks on the
+    /// line below go to the window under it.
+    var onlyStripIsMine: Bool { state == .music || state == .agent }
+
+    /// How tall the song's line is, or would be if it hadn't folded away; nil when there are no words.
+    var lyricLineHeight: CGFloat? {
+        guard onlyStripIsMine, settings.showLyrics, lyrics.status == .found, let np = nowPlaying, np.isPlaying || state == .music else { return nil }
+        return Self.lineHeight + (lyrics.translator.table.isEmpty ? 0 : Self.translationHeight)
+    }
+
+    func setLineYields(_ value: Bool) {
+        guard value != lineYields else { return }
+        withAnimation(Self.spring) { lineYields = value }
+    }
+
+    func setLineCovers(_ value: Bool) {
+        guard value != lineCovers else { return }
+        withAnimation(Self.spring) { lineCovers = value }
+    }
+
     private func compact(_ state: IslandState) -> CGSize {
         let ears = ears(for: state)
-        return CGSize(width: notchSize.width + ears.left + ears.right + micWidth(state), height: notchSize.height + (compactLine(state) == nil ? 0 : Self.lineHeight))
+        return CGSize(width: notchSize.width + ears.left + ears.right + micWidth(state), height: notchSize.height + (compactLine(state).map { Self.lineHeight + ($0.translated ? Self.translationHeight : 0) } ?? 0))
     }
 
     // MARK: - Collapsed island: the line below the notch, the glow
@@ -354,6 +392,10 @@ final class IslandModel: ObservableObject {
         var level: Int? = nil
         /// Lyrics: a line that doesn't fit runs along with the singing.
         var pace: LinePace? = nil
+        /// Lyrics: the same line in Russian, under it.
+        var translation: String? = nil
+        /// The song is being translated: room for two lines all the time, so the island doesn't jump.
+        var translated = false
     }
 
     func compactLine(_ state: IslandState) -> CompactLine? {
@@ -372,7 +414,9 @@ final class IslandModel: ObservableObject {
                 if hoverHint, settings.openMode == .click {
                     return CompactLine(text: [np.title, np.artist].filter { !$0.isEmpty }.joined(separator: " · "), color: Color(coverPalette.soft))
                 }
-                return lyrics.line.map { CompactLine(text: "♪ " + $0, color: Color(coverPalette.soft), pace: lyrics.pace) }
+                guard !lineYields, !lineCovers else { return nil }
+                return lyrics.line.map { CompactLine(text: "♪ " + $0, color: Color(coverPalette.soft), pace: lyrics.pace,
+                                                      translation: lyrics.translation, translated: !lyrics.translator.table.isEmpty) }
             }
             guard hoverHint, let s = claude.leadingSession else { return nil }
             return CompactLine(text: agentTitle(s.id) ?? s.project, color: quiet)

@@ -46,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Two fingers over the collapsed island: sideways changes the track, up and down its volume.
     private func handleCollapsedSwipe(_ event: NSEvent) -> NSEvent? {
         if event.phase == .began {
-            islandSwipe = model.canSwipeMusic && islandRect(padding: 8).contains(NSEvent.mouseLocation) ? IslandSwipe() : nil
+            islandSwipe = model.canSwipeMusic && grabRect.contains(NSEvent.mouseLocation) ? IslandSwipe() : nil
         }
         guard islandSwipe != nil else { return event }
         if event.phase == .began || event.phase == .changed {
@@ -162,6 +162,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pointerOnIsland = false { didSet { if pointerOnIsland != oldValue { updateSpaceKey() } } }
     private var stateObserver: Any?
     private var enteredAt: Date?
+    private var lineYield = LineYield()
+    private let lineCover = LineCover()
     private var leftAt: Date?
     /// The display the island is on, chosen at layout time (see `ScreenPlacement.pick`).
     private var screen: NSScreen?
@@ -256,7 +258,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // The permission card has its own buttons: let the click reach them.
                 guard let self, !self.model.isExpanded, !self.model.fileDragActive,
                       self.model.state != .permission,
-                      self.islandRect(padding: 8).contains(NSEvent.mouseLocation) else { return false }
+                      self.grabRect.contains(NSEvent.mouseLocation) else { return false }
                 if self.isOverMic(NSEvent.mouseLocation) { Microphone.shared.toggle() } else { self.model.openFromClick() }
                 return true
             }
@@ -285,6 +287,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.updateSpaceKey() } }
         }
         model.start()
+        lineCover.zone = { [weak self] in self?.lineZone }
+        lineCover.onChange = { [weak self] in self?.model.setLineCovers($0) }
+        lineCover.start(lyrics: model.lyrics)
         LoginItem.applyOnLaunch()
         _ = Updates.shared   // starts the daily update check
         let watcher = MenuBarWatcher.shared
@@ -350,8 +355,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func systemDidWake() {
         layoutPanel()
         panel.orderFrontRegardless()
+        // "The Mac woke" and "the display woke" come in a pair: the world is asked once.
+        if let last = lastWake, Date().timeIntervalSince(last) < 5 { return }
+        lastWake = Date()
         model.systemDidWake()
     }
+    private var lastWake: Date?
 
     // MARK: File drag → AirDrop
 
@@ -425,12 +434,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return mouse.x >= right - width && mouse.x <= right + 11 && mouse.y >= info.frame.maxY - model.notchSize.height
     }
 
+    /// Where the collapsed island takes clicks, swipes and hovering.
+    private var grabRect: CGRect {
+        guard model.onlyStripIsMine, let screenInfo else { return islandRect(padding: 8) }
+        let strip = CGSize(width: model.islandSize.width, height: model.notchSize.height)
+        return ScreenPlacement.islandRect(size: strip, padding: 0, on: screenInfo, shift: model.islandShift).insetBy(dx: -8, dy: 0)
+    }
+
+    private var lineZone: CGRect? {
+        guard let screenInfo, let height = model.lyricLineHeight else { return nil }
+        return LineYield.zone(island: model.size(for: model.state), strip: model.notchSize.height, line: height, on: screenInfo, shift: model.islandShift)
+    }
+
     private func trackMouse() {
         let mouse = NSEvent.mouseLocation
         followMouseToAnotherDisplay(mouse)
         guard let screen = targetScreen else { return }
         // Most of the time the pointer is nowhere near: nothing to work out then.
-        if screen.frame.maxY - mouse.y > 300, !model.isExpanded, !model.fileDragActive, !model.hoverHint,
+        if screen.frame.maxY - mouse.y > 300, !model.isExpanded, !model.fileDragActive, !model.hoverHint, !lineYield.hidden,
            !pointerOnIsland, enteredAt == nil, panel.ignoresMouseEvents {
             return model.setPetGaze(nil)
         }
@@ -444,11 +465,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.ignoresMouseEvents = !near
             return
         }
-        let inside = islandRect(padding: model.isExpanded ? 4 : 8).contains(mouse)
+        let inside = model.isExpanded ? islandRect(padding: 4).contains(mouse) : grabRect.contains(mouse)
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
         pointerOnIsland = inside
         let overMic = inside && isOverMic(mouse)
         model.setOverMic(overMic)
+        let back = lineYield.update(near: lineZone.map { LineYield.isNear(mouse, zone: $0) } ?? false, now: Date())
+        model.setLineYields(lineYield.hidden)
 
         let now = Date()
         let opensOnHover = AppSettings.shared.openMode == .hover
@@ -476,11 +499,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The mouse may stop moving while a delay is still running — check again shortly.
         let pending = (inside && !model.isExpanded && opensOnHover) || (!inside && model.isExpanded && !model.staysOpen)
         recheckTimer?.invalidate()
-        recheckTimer = pending
-            ? Timer.scheduledTimer(withTimeInterval: 0.05, repeats: false) { [weak self] _ in
+        recheckTimer = (pending ? 0.05 : back).map {
+            Timer.scheduledTimer(withTimeInterval: $0, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated { self?.trackMouse() }
             }
-            : nil
+        }
     }
 }
 
@@ -493,8 +516,12 @@ MainActor.assumeIsolated {
     SearchCapture.runIfRequested()
     PortalCapture.runIfRequested()
     TabsCapture.runIfRequested()
+    LineYieldCapture.runIfRequested()
+    RayCapture.runIfRequested()
     ConvertCheck.runIfRequested()
     AudioCheck.runIfRequested()
+    LyricSwapCapture.runIfRequested()
+    TranslationCapture.runIfRequested()
     Microphone.checkIfRequested()
     GazeBenchmark.runIfRequested()
     GlowBenchmark.runIfRequested()
@@ -505,6 +532,7 @@ MainActor.assumeIsolated {
 signal(SIGPIPE, SIG_IGN)
 
 MainActor.assumeIsolated {
+    OtherCopy.stepAsideIfNeeded()
     IntroWindow.markFirstRun()   // before the settings are read and written
     let app = NSApplication.shared
     let delegate = AppDelegate()

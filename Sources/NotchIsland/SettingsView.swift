@@ -214,6 +214,10 @@ struct PeekSettings: View {
     var body: some View {
         SettingsPage {
             SettingsSection {
+                Toggle("Луч по краю выреза", isOn: $settings.edgeRay)
+                    .help("Свет пробегает по краю, когда что-то случилось; цвет подсказывает, что именно")
+            }
+            SettingsSection {
                 Toggle("Зарядка", isOn: $settings.showChargingPeek)
                 alert(.battery)
                 Toggle("AirPods и другие Bluetooth-устройства", isOn: $settings.showBluetoothPeek)
@@ -362,6 +366,13 @@ private struct MusicSettings: View {
             }
             SettingsSection {
                 Toggle("Текст песни", isOn: $settings.showLyrics)
+                if #available(macOS 15, *), settings.showLyrics {
+                    Toggle("Перевод текста на русский", isOn: $settings.translateLyrics)
+                }
+                if settings.showLyrics {
+                    Toggle("Текст не закрывает окна", isOn: $settings.lyricsAvoidWindows)
+                        .help("Строка под вырезом видна, только когда под ней нет окна. На карточке музыки текст есть всегда")
+                }
                 Toggle("Играет что-то одно", isOn: $settings.onePlayerAtATime)
                 Toggle("Помнить, что играло", isOn: $settings.musicDiary)
                 if settings.musicDiary {
