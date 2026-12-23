@@ -260,11 +260,23 @@ final class SpeakerLink: ObservableObject {
 /// One asynchronous connection attempt to a paired device.
 private final class BluetoothPager: NSObject, IOBluetoothDeviceAsyncCallbacks {
     private var continuation: CheckedContinuation<IOReturn, Never>?
+    /// IOBluetooth doesn't keep its delegate and may report after we've given up waiting: every pager
+    /// stays for a while after its answer.
+    @MainActor private static var alive: Set<BluetoothPager> = []
+    private static let keepAfterFinish = 60.0
+
+    @MainActor
+    private static func make() -> BluetoothPager {
+        let pager = BluetoothPager()
+        alive.insert(pager)
+        return pager
+    }
+
     private var timeoutWork: DispatchWorkItem?
 
     @MainActor
     static func open(_ device: IOBluetoothDevice, timeout: TimeInterval) async -> IOReturn {
-        let pager = BluetoothPager()
+        let pager = make()
         return await withCheckedContinuation { cont in
             pager.continuation = cont
             // Page timeout is in 0.625 ms slots.
@@ -279,7 +291,7 @@ private final class BluetoothPager: NSObject, IOBluetoothDeviceAsyncCallbacks {
 
     @MainActor
     static func queryServices(_ device: IOBluetoothDevice, timeout: TimeInterval) async -> IOReturn {
-        let pager = BluetoothPager()
+        let pager = make()
         pager.waitsForSDP = true
         return await withCheckedContinuation { cont in
             pager.continuation = cont
@@ -295,8 +307,12 @@ private final class BluetoothPager: NSObject, IOBluetoothDeviceAsyncCallbacks {
 
     private func finish(_ status: IOReturn) {
         timeoutWork?.cancel()
-        continuation?.resume(returning: status)
-        continuation = nil
+        guard let continuation else { return }
+        self.continuation = nil
+        continuation.resume(returning: status)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.keepAfterFinish) {
+            MainActor.assumeIsolated { _ = Self.alive.remove(self) }
+        }
     }
 
     func connectionComplete(_ device: IOBluetoothDevice!, status: IOReturn) { if !waitsForSDP { finish(status) } }
