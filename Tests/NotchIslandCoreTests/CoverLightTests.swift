@@ -7,8 +7,11 @@ struct CoverLightTests {
 
     @Test func aCoverGivesItsColoursStrongestFirst() {
         // Mostly deep blue, some magenta, a few orange pixels, black around.
-        let pixels = Array(repeating: RGB(0.1, 0.2, 0.9), count: 250) + Array(repeating: RGB(0.9, 0.1, 0.7), count: 120)
-            + Array(repeating: RGB(1, 0.55, 0.1), count: 60) + Array(repeating: RGB(0, 0, 0), count: 146)
+        var pixels: [RGB] = []
+        pixels += Array(repeating: RGB(0.1, 0.2, 0.9), count: 250)
+        pixels += Array(repeating: RGB(0.9, 0.1, 0.7), count: 120)
+        pixels += Array(repeating: RGB(1, 0.55, 0.1), count: 60)
+        pixels += Array(repeating: RGB(0, 0, 0), count: 146)
         let hues = CoverLight.hues(from: pixels)
         #expect(hues.count == 3)
         #expect(abs(hues[0].h - 228) <= 4)
@@ -17,7 +20,10 @@ struct CoverLightTests {
     }
 
     @Test func greyCoversLeaveTheLightAlone() {
-        let pixels = (0..<576).map { i in RGB(Double(i % 10) / 10, Double(i % 10) / 10, Double(i % 10) / 10) }
+        let pixels = (0..<576).map { (i: Int) -> RGB in
+            let grey = Double(i % 10) / 10
+            return RGB(grey, grey, grey)
+        }
         #expect(CoverLight.hues(from: pixels).isEmpty)
     }
 
