@@ -772,7 +772,14 @@ struct ShelfTab: View {
                 .strokeBorder(.white.opacity(0.25), style: StrokeStyle(lineWidth: 1.5, dash: [5, 5])))
             if settings.beatmaker { IdeaCard().frame(width: 138) }
             if model.shelf.count > (settings.beatmaker ? 3 : 4) {
-                HScroll { HStack(spacing: 10) { items.frame(width: 138) } }
+                ScrollViewReader { proxy in
+                    HScroll { HStack(spacing: 10) { items.frame(width: 138) } }
+                        .onChange(of: model.shelf) { old, new in
+                            // Something new has come: show it, even if the row was scrolled away.
+                            guard let first = new.first, first != old.first, new.count >= old.count else { return }
+                            withAnimation(IslandModel.spring) { proxy.scrollTo(first, anchor: .leading) }
+                        }
+                }
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             } else {
                 items
