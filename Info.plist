@@ -15,9 +15,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.10</string>
+	<string>1.11</string>
 	<key>CFBundleVersion</key>
-	<string>11</string>
+	<string>12</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSUIElement</key>
@@ -29,6 +29,8 @@
 	</dict>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>NotchIsland показывает текущий трек и управляет воспроизведением в Музыке и Spotify.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>NotchIsland записывает звук, который играет на Mac, только когда ты нажимаешь «Звук Mac», и кладёт его на полку сэмплом. Запись остаётся на этом Mac.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>NotchIsland показывает, когда подключаются AirPods и другие Bluetooth-устройства.</string>
 	<key>NSBonjourServices</key>
@@ -42,8 +44,6 @@
 	<string>NotchIsland напоминает о ближайших событиях у выреза. События читаются только на этом Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>NotchIsland принимает фото и файлы с твоего iPhone (Portal) по локальной сети. Ничего не уходит в интернет.</string>
-	<key>NSAudioCaptureUsageDescription</key>
-	<string>NotchIsland записывает звук, который играет на Mac, только когда ты нажимаешь «Звук Mac», и кладёт его на полку сэмплом. Запись остаётся на этом Mac.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>NotchIsland записывает мелодию, которую ты напеваешь, и превращает её в ноты. Запись остаётся на этом Mac.</string>
 	<key>SUEnableAutomaticChecks</key>
