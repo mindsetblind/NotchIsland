@@ -214,6 +214,10 @@ struct PeekSettings: View {
     var body: some View {
         SettingsPage {
             SettingsSection {
+                Toggle("Луч по краю выреза", isOn: $settings.edgeRay)
+                    .help("Свет пробегает по краю, когда что-то случилось; цвет подсказывает, что именно")
+            }
+            SettingsSection {
                 Toggle("Зарядка", isOn: $settings.showChargingPeek)
                 alert(.battery)
                 Toggle("AirPods и другие Bluetooth-устройства", isOn: $settings.showBluetoothPeek)

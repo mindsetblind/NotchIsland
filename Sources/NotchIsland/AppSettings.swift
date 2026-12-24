@@ -28,6 +28,8 @@ final class AppSettings: ObservableObject {
     @Published var showCompactMusic: Bool { didSet { save(showCompactMusic, "showCompactMusic") } }
     /// Starting Spotify pauses a YouTube video and vice versa — only one plays at a time.
     @Published var onePlayerAtATime: Bool { didSet { save(onePlayerAtATime, "onePlayerAtATime") } }
+    /// Light runs along the notch's edge when something happens.
+    @Published var edgeRay: Bool { didSet { save(edgeRay, "edgeRay") } }
     @Published var showChargingPeek: Bool { didSet { save(showChargingPeek, "showChargingPeek") } }
     @Published var showBluetoothPeek: Bool { didSet { save(showBluetoothPeek, "showBluetoothPeek") } }
     @Published var showDrivePeek: Bool { didSet { save(showDrivePeek, "showDrivePeek") } }
@@ -125,6 +127,7 @@ final class AppSettings: ObservableObject {
         hotKeyEnabled = bool("hotKeyEnabled", true)
         showCompactMusic = bool("showCompactMusic", true)
         onePlayerAtATime = bool("onePlayerAtATime", true)
+        edgeRay = bool("edgeRay", true)
         showChargingPeek = bool("showChargingPeek", true)
         showBluetoothPeek = bool("showBluetoothPeek", true)
         showDrivePeek = bool("showDrivePeek", true)

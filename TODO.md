@@ -100,6 +100,9 @@
 
 ### Мелочи
 
+- [ ] **Значок уведомления сдвигается к вырезу, когда справа пусто** — `Sources/NotchIsland/Views.swift:278`.
+  Например, «Макет.pdf · загружено»: у пустой правой стороны `EarsLayout` нет ширины, и весь ряд уезжает вправо на половину уха.
+
 - [x] Надпись «Удерживай Esc 2 секунды» при `escHoldSeconds = 1` — `Sources/NotchIsland/CleaningMode.swift:14`, `:192`.
 - [x] `PetPlan.classify` считает любую ошибку со словом «oauth» отсутствием входа — `Sources/NotchIslandCore/PetFiles.swift:116`. Помощник удалён.
 - [x] Любой новый файл в Загрузках объявляется «загружено», включая созданные вручную папки — `Sources/NotchIsland/SystemActivities.swift:108`.

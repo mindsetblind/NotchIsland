@@ -54,6 +54,9 @@ final class IslandModel: ObservableObject {
     /// Decides what the collapsed island shows (live activities + timed alerts).
     let activities = IslandActivities.live()
     private var activityObservers: [AnyCancellable] = []
+    /// The latest light along the notch's edge.
+    @Published private(set) var ray: EdgeRay?
+    private var rayGate = RayGate()
     /// Recently picked colors as "#RRGGBB", newest first (persisted).
     @Published private(set) var colorHistory: [String] = UserDefaults.standard.stringArray(forKey: "colorHistory") ?? []
     private var colorSampler: NSColorSampler?
@@ -221,6 +224,7 @@ final class IslandModel: ObservableObject {
         applyActivitySettings()
         activityObservers = [
             activities.objectWillChange.sink { [weak self] in self?.objectWillChange.send() },
+            activities.$current.sink { [weak self] item in self?.lightEdge(for: item) },
             claude.$sessions.combineLatest(claude.$permissions).sink { [weak self] sessions, permissions in
                 let busy = !permissions.isEmpty || sessions.contains { $0.status == .working || $0.status == .waiting }
                 self?.activities.setLive(ActivityID(.agent), .agent, active: busy)
@@ -235,6 +239,14 @@ final class IslandModel: ObservableObject {
             self.post(.clipboard, "", .notice(Notice(symbol: "doc.on.clipboard", tint: .green, title: "Скопировано",
                                                        detail: item.preview, tab: .clipboard)), duration: 1.8)
         }
+    }
+
+    /// An event lights the edge of the notch once, unless the island is open.
+    private func lightEdge(for item: Activity<IslandActivity>?) {
+        guard settings.edgeRay, let item, item.isAlert, item.id.kind != .clipboard,
+              let color = item.payload.rayColor, rayGate.fires(item.id, at: Date()),
+              !isLarge, !screenLocked, !Self.reduceMotion else { return }
+        ray = EdgeRay(id: (ray?.id ?? 0) + 1, color: color)
     }
 
     /// What the user switched off in Settings, and their order of live activities.
