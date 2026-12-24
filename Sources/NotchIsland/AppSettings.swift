@@ -111,6 +111,10 @@ final class AppSettings: ObservableObject {
     @Published var coverLight: Bool { didSet { save(coverLight, "coverLight") } }
     @Published var ideaMetronome: Bool { didSet { save(ideaMetronome, "ideaMetronome") } }
     @Published var ideaTempo: Int { didSet { save(ideaTempo, "ideaTempo") } }
+    /// The key a hummed tune is put into: tonic 0…11 (C…B), -1 = as sung.
+    @Published var ideaKeyTonic: Int { didSet { save(ideaKeyTonic, "ideaKeyTonic") } }
+    @Published var ideaKeyMinor: Bool { didSet { save(ideaKeyMinor, "ideaKeyMinor") } }
+    var ideaKey: AudioAnalysis.Key? { (0..<12).contains(ideaKeyTonic) ? AudioAnalysis.Key(tonic: ideaKeyTonic, isMinor: ideaKeyMinor) : nil }
     /// The line being sung (asks lrclib.net, so off until turned on).
     @Published var showLyrics: Bool { didSet { save(showLyrics, "showLyrics") } }
     /// The line under the notch shows only over the free desktop.
@@ -157,6 +161,8 @@ final class AppSettings: ObservableObject {
         coverLight = bool("coverLight", false)
         ideaMetronome = bool("ideaMetronome", true)
         ideaTempo = d.object(forKey: "ideaTempo") as? Int ?? 140
+        ideaKeyTonic = d.object(forKey: "ideaKeyTonic") as? Int ?? -1
+        ideaKeyMinor = bool("ideaKeyMinor", true)
         showLyrics = bool("showLyrics", false)
         lyricsAvoidWindows = bool("lyricsAvoidWindows", false)
         translateLyrics = bool("translateLyrics", false)

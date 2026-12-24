@@ -89,4 +89,30 @@ import Testing
         #expect(MIDINotes(data: Data("not a midi file".utf8)) == nil)
         for n in 0..<(head.count + track.count) { _ = MIDINotes(data: Data((head + track).prefix(n))) }
     }
+
+    @Test func aTuneSungInAChosenKeyLandsOnItsScale() {
+        let aMinor = AudioAnalysis.Key(tonic: 9, isMinor: true)
+        // A C D E sung: the D# slip and the G# (not in A natural minor) move to the nearest step.
+        let sung = [(57.1, 57), (60.2, 60), (62.8, 63), (64.0, 64), (68.4, 68)].enumerated().map { i, p in
+            MelodyNote(start: Double(i), length: 1, pitch: p.1, exact: p.0)
+        }
+        let fitted = Melody.fitted(sung, to: aMinor)
+        #expect(fitted.map(\.pitch) == [57, 60, 62, 64, 69])
+        #expect(fitted.map(\.start) == sung.map(\.start))
+    }
+
+    @Test func aVoiceFlatAsAWholeIsLiftedBeforeFitting() {
+        // C major scale sung 45 cents flat: rounding alone would turn E into D# and so on.
+        let cMajor = AudioAnalysis.Key(tonic: 0, isMinor: false)
+        let sung = [60, 62, 64, 65, 67, 69, 71, 72].enumerated().map { i, p in
+            MelodyNote(start: Double(i), length: 1, pitch: p, exact: Double(p) - 0.45)
+        }
+        #expect(Melody.fitted(sung, to: cMajor).map(\.pitch) == [60, 62, 64, 65, 67, 69, 71, 72])
+    }
+
+    @Test func aTuneAlreadyInKeyStaysAsSung() {
+        let gMajor = AudioAnalysis.Key(tonic: 7, isMinor: false)
+        let sung = [67, 71, 74, 66, 67].enumerated().map { i, p in MelodyNote(start: Double(i), length: 0.5, pitch: p, exact: Double(p) + 0.1) }
+        #expect(Melody.fitted(sung, to: gMajor).map(\.pitch) == [67, 71, 74, 66, 67])
+    }
 }
