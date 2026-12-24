@@ -129,7 +129,7 @@ struct SettingsView: View {
         case .pet:     PetSettings()
         case .music:   MusicSettings(model: model)
         case .agents:  SettingsPage { AgentSettings(); DeveloperSettings() }
-        case .tools:   SettingsPage { ClipboardSettings(history: model.clipboard); BeatmakerSettings(); CleaningSettings() }
+        case .tools:   SettingsPage { ClipboardSettings(history: model.clipboard); MicSettings(); BeatmakerSettings(); CleaningSettings() }
         case .home:    HomeSettings(home: SmartHomeController.shared)
         case .portal:  PortalSettings(portal: PortalService.shared)
         case .about:   AboutSettings(model: model)
@@ -553,6 +553,19 @@ private struct BeatmakerSettings: View {
             }
         } header: {
             SettingsHeader("Музыка на полке", info: "Темп и тональность звуков на полке, запись напетой мелодии и её ноты в MIDI.\n\nНапой или насвисти по одной ноте: аккорды не распознаются. С метрономом сначала идёт такт счёта, а ноты встают на сетку. Во время записи щелчки слышно только в наушниках, иначе их услышит микрофон.\n\nМикрофон включается только на время записи, всё считается на этом Mac.")
+        }
+    }
+}
+
+private struct MicSettings: View {
+    @ObservedObject private var settings = AppSettings.shared
+
+    var body: some View {
+        SettingsSection {
+            Toggle("Микрофон у выреза", isOn: $settings.micSwitch)
+            if settings.micSwitch { Toggle("Выключать по ⌃⌥M", isOn: $settings.micHotKey) }
+        } header: {
+            SettingsHeader("Микрофон", info: "Когда приложение слушает микрофон, у выреза появляется значок. Клик по нему выключает микрофон сразу для всех программ, а не только для звонка.\n\nСам звук остров не слышит, только видит, кто включил микрофон. Микрофон iPhone так выключить нельзя: у него нет выключателя.\n\nПри выходе из NotchIsland микрофон включается обратно.")
         }
     }
 }

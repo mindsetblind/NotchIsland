@@ -114,6 +114,9 @@ final class AppSettings: ObservableObject {
     /// The line under the notch shows only over the free desktop.
     @Published var lyricsAvoidWindows: Bool { didSet { save(lyricsAvoidWindows, "lyricsAvoidWindows") } }
     @Published var translateLyrics: Bool { didSet { save(translateLyrics, "translateLyrics") } }
+    /// The microphone beside the notch while an app listens, and its key.
+    @Published var micSwitch: Bool { didSet { save(micSwitch, "micSwitch") } }
+    @Published var micHotKey: Bool { didSet { save(micHotKey, "micHotKey") } }
     /// "Лимит почти кончился" at 90 %.
     @Published var agentLimitAlert: Bool { didSet { save(agentLimitAlert, "agentLimitAlert") } }
     /// Picture shown instead of a cover that hasn't loaded (user's choice, else the bundled one).
@@ -154,6 +157,8 @@ final class AppSettings: ObservableObject {
         showLyrics = bool("showLyrics", false)
         lyricsAvoidWindows = bool("lyricsAvoidWindows", false)
         translateLyrics = bool("translateLyrics", false)
+        micSwitch = bool("micSwitch", true)
+        micHotKey = bool("micHotKey", true)
         agentLimitAlert = bool("agentLimitAlert", true)
         deskWidget = bool("deskWidget", false)
         usageStats = bool("usageStats", true)

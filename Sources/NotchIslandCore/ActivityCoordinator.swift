@@ -11,11 +11,14 @@ public enum ActivityKind: String, CaseIterable, Codable, Sendable {
     case portal
     /// Polygon (the planner): a task got done, an event from its schedule starts soon.
     case polygon
+    /// The microphone was switched off or on.
+    case mic
 
     /// Default order, highest first. Live activities can be re-ordered by the user (Settings).
     public var defaultPriority: Int {
         switch self {
         case .agent: return 90        // "Claude finished / waits for you" — you asked for it
+        case .mic: return 88          // you have just pressed the key
         case .developer: return 85    // build failed / finished
         case .calendar: return 80
         case .battery: return 60

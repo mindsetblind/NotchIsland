@@ -329,8 +329,9 @@ final class IslandModel: ObservableObject {
 
     func size(for state: IslandState) -> CGSize {
         switch state {
-        case .idle:     return showsPet ? CGSize(width: notchSize.width + Self.petEar, height: notchSize.height)
-                                           : notchSize
+        case .idle:
+            let ears = ears(for: .idle)
+            return CGSize(width: notchSize.width + ears.right + micWidth(.idle), height: notchSize.height + (compactLine(.idle) == nil ? 0 : Self.lineHeight))
         // Icons and numbers sit beside the notch; words, when there are any, on one line below it.
         // Lasting states stay as tall as the menu bar (unless lyrics are on), so they don't cover windows.
         case .music, .agent, .charging, .device, .color, .agentPeek, .notice: return compact(state)
@@ -379,7 +380,7 @@ final class IslandModel: ObservableObject {
 
     private func compact(_ state: IslandState) -> CGSize {
         let ears = ears(for: state)
-        return CGSize(width: notchSize.width + ears.left + ears.right, height: notchSize.height + (compactLine(state).map { Self.lineHeight + ($0.translated ? Self.translationHeight : 0) } ?? 0))
+        return CGSize(width: notchSize.width + ears.left + ears.right + micWidth(state), height: notchSize.height + (compactLine(state).map { Self.lineHeight + ($0.translated ? Self.translationHeight : 0) } ?? 0))
     }
 
     // MARK: - Collapsed island: the line below the notch, the glow
@@ -399,6 +400,10 @@ final class IslandModel: ObservableObject {
 
     func compactLine(_ state: IslandState) -> CompactLine? {
         let quiet = Color.white.opacity(0.85)
+        if overMic, micWidth(state) > 0 {
+            let mic = Microphone.shared
+            return CompactLine(text: mic.off ? "Микрофон выключен" : mic.names.map { "Слушает \($0)" } ?? "Микрофон включён", color: quiet)
+        }
         switch (state, currentActivity) {
         case (.music, _), (.agent, _):
             if turningVolume, let volume = nowPlaying?.volume {
@@ -543,7 +548,50 @@ final class IslandModel: ObservableObject {
 
     /// Horizontal offset of the island from the notch centre: at rest the pet only needs the right ear,
     /// and a long menu pushes the rest of the island that way too.
-    var islandShift: CGFloat { ears(for: state).shift }
+    var islandShift: CGFloat { ears(for: state).shift + micWidth(state) / 2 }
+
+    // MARK: Microphone
+
+    /// The pointer is on the microphone beside the notch.
+    @Published private(set) var overMic = false
+    func setOverMic(_ value: Bool) {
+        guard value != overMic else { return }
+        withAnimation(Self.hint) { overMic = value }
+    }
+
+    /// Room for the microphone, right of everything else. Short alerts go without it.
+    func micWidth(_ state: IslandState) -> CGFloat {
+        let mic = Microphone.shared
+        guard mic.off || !mic.listeners.isEmpty else { return 0 }
+        switch state {
+        case .idle, .music, .agent: return MicEar.width
+        case .notice: return activities.shownAlert == nil ? MicEar.width : 0
+        default: return 0
+        }
+    }
+
+    private func setUpMicrophone() {
+        let mic = Microphone.shared
+        micObservers = [
+            mic.objectWillChange.sink { [weak self] in self?.objectWillChange.send() },
+            settings.$micSwitch.sink { on in MainActor.assumeIsolated { mic.setEnabled(on) } },
+        ]
+        mic.onEvent = { [weak self] event in
+            guard let self else { return }
+            let notice: Notice
+            switch event {
+            case .off: notice = Notice(symbol: "mic.slash.fill", tint: .red, title: "Микрофон выключен")
+            case .on: notice = Notice(symbol: "mic.fill", title: "Микрофон включён")
+            case .heardAgain: notice = Notice(symbol: "mic.fill", tint: .yellow, title: "Микрофон снова включён", detail: "не из острова")
+            case .cannot: notice = Notice(symbol: "mic.fill", tint: .yellow, title: "Этот микрофон не выключить", detail: "у него нет выключателя")
+            }
+            Usage.track(.micSwitched)
+            // The icon under the pointer says it already.
+            let seen = self.overMic && (event == .off || event == .on)
+            if !seen { self.post(.mic, "", .notice(notice), duration: event == .off || event == .on ? 1.6 : 4) }
+            if event == .off { self.react(.hushed, for: 2.5, after: seen ? 0 : 1.6) }
+        }
+    }
 
     var petMood: PetMood {
         // Shelf story: mouth open while a file is dragged, chewing when it lands, full cheeks while it sits there.
@@ -557,6 +605,7 @@ final class IslandModel: ObservableObject {
         if let r = reaction, Date() >= r.from, Date() < r.until { return r.mood }
         // Music beats a full mouth (the shelf may stay full for days); a full mouth beats a nap.
         if nowPlaying?.isPlaying == true { return lyrics.chorus ? .raving : .dancing }
+        if Microphone.shared.off { return .hushed }
         if !shelf.isEmpty { return .full }
         if isSleepy { return .sleeping }
         return .idle
@@ -591,6 +640,7 @@ final class IslandModel: ObservableObject {
         return set
     }
 
+    private var micObservers: [AnyCancellable] = []
     private var strokes = StrokeDetector()
     private var pettedUntil = Date.distantPast
 
@@ -707,6 +757,7 @@ final class IslandModel: ObservableObject {
         power.onChange = { [weak self] in self?.refreshBattery() }
         power.start()
         startSystemActivities()
+        setUpMicrophone()
         watchPowerAndLock()
         AgentHistoryStore.shared.onAlmostOut = { [weak self] agent, limit in
             guard let self, self.settings.agentLimitAlert else { return }
