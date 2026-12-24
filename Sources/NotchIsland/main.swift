@@ -30,9 +30,8 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var swipeDX: CGFloat = 0, swipeDY: CGFloat = 0
     private var swipeDone = false
-    /// A sideways row (clipboard, apps, shelf) under the pointer when the gesture began, and whether it
-    /// could still scroll back / forward then. nil = the gesture started elsewhere.
-    private var swipeRow: (canBack: Bool, canForward: Bool)?
+    /// A sideways row (clipboard, apps, shelf) under the pointer when the gesture began.
+    private weak var swipeRow: NSScrollView?
     /// Over a row: undecided for the first few points, then either the row scrolls (`pass`) or, when
     /// the row is already at its end in that direction, the gesture switches tabs (`tabs`).
     private enum SwipeMode { case undecided, tabs, pass }
@@ -68,8 +67,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard event.hasPreciseScrollingDeltas else {
             // A mouse wheel only turns up and down: over a sideways row it moves the row.
             guard model.state == .expanded, abs(event.scrollingDeltaX) < abs(event.scrollingDeltaY),
-                  sidewaysRow(at: event.locationInWindow) != nil else { return event }
-            return Self.turned(event)
+                  let row = sidewaysRow(at: event.locationInWindow) else { return event }
+            Self.move(row, by: event.scrollingDeltaY * 24)
+            return nil
         }
         if !model.isExpanded || islandSwipe != nil { return handleCollapsedSwipe(event) }
         guard model.state == .expanded else { return event }
@@ -84,8 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let finger = event.isDirectionInvertedFromDevice ? swipeDX : -swipeDX
             let sideways = abs(swipeDX) > 1.5 * abs(swipeDY)
             if swipeMode == .undecided, let row = swipeRow, abs(swipeDX) + abs(swipeDY) > 8 {
-                // Fingers left = the row's content moves left = it needs room to scroll forward.
-                let rowCanMove = finger < 0 ? row.canForward : row.canBack
+                // By where the content goes, not the fingers: they part ways without "natural scrolling".
+                let rowCanMove = swipeDX < 0 ? Self.room(in: row).forward : Self.room(in: row).back
                 swipeMode = sideways && !rowCanMove ? .tabs : .pass
                 swipeTurned = abs(swipeDY) > 1.5 * abs(swipeDX)
             }
@@ -94,52 +94,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 model.selectAdjacentTab(finger < 0 ? 1 : -1)
             }
         }
-        if swipeMode == .pass { return swipeTurned ? Self.turned(event) : event }
-        // Over a row the scroll view still gets the gesture's phases (so it never sticks mid-bounce),
-        // just without movement, until it's clear the swipe is meant for it.
-        if swipeRow != nil { return Self.withoutMovement(event) }
+        if let row = swipeRow {
+            // The row is moved from here, start to end and momentum too: handing the scroll view part of a
+            // gesture, or a rebuilt event (it arrives without its window), leaves the row standing.
+            if swipeMode == .pass { Self.move(row, by: swipeTurned ? event.scrollingDeltaY : event.scrollingDeltaX) }
+            return nil
+        }
+        if swipeMode == .pass { return event }
         // Momentum after a tab switch shouldn't scroll whatever is under the pointer.
         return swipeDone ? nil : event
     }
 
     /// The row under the pointer that can itself scroll sideways (apps, shelf, clipboard, colours).
-    private func sidewaysRow(at point: NSPoint) -> (canBack: Bool, canForward: Bool)? {
+    private func sidewaysRow(at point: NSPoint) -> NSScrollView? {
         var view = panel.contentView?.hitTest(point)
         while let v = view {
-            if let sv = v as? NSScrollView, let doc = sv.documentView {
-                let maxX = doc.frame.width - sv.contentView.bounds.width
-                if maxX > 1 {
-                    let x = sv.contentView.bounds.origin.x
-                    return (canBack: x > 1, canForward: x < maxX - 1)
-                }
-            }
+            if let sv = v as? NSScrollView, Self.furthest(sv) > 1 { return sv }
             view = v.superview
         }
         return nil
     }
 
-    /// The same scroll with up/down as left/right: down shows what comes next.
-    private static func turned(_ event: NSEvent) -> NSEvent? {
-        guard let cg = event.cgEvent?.copy() else { return event }
-        for (v, h) in [(CGEventField.scrollWheelEventDeltaAxis1, CGEventField.scrollWheelEventDeltaAxis2),
-                       (.scrollWheelEventPointDeltaAxis1, .scrollWheelEventPointDeltaAxis2)] {
-            cg.setIntegerValueField(h, value: cg.getIntegerValueField(v))
-            cg.setIntegerValueField(v, value: 0)
-        }
-        cg.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: cg.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1))
-        cg.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: 0)
-        return NSEvent(cgEvent: cg) ?? event
+    private static func furthest(_ row: NSScrollView) -> CGFloat { (row.documentView?.frame.width ?? 0) - row.contentView.bounds.width }
+
+    private static func room(in row: NSScrollView) -> (back: Bool, forward: Bool) {
+        let x = row.contentView.bounds.origin.x
+        return (back: x > 1, forward: x < furthest(row) - 1)
     }
 
-    private static func withoutMovement(_ event: NSEvent) -> NSEvent? {
-        guard let cg = event.cgEvent?.copy() else { return nil }
-        for field: CGEventField in [.scrollWheelEventDeltaAxis1, .scrollWheelEventDeltaAxis2,
-                                    .scrollWheelEventPointDeltaAxis1, .scrollWheelEventPointDeltaAxis2] {
-            cg.setIntegerValueField(field, value: 0)
-        }
-        cg.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: 0)
-        cg.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: 0)
-        return NSEvent(cgEvent: cg)
+    /// Up and down as left and right: down shows what comes next.
+    private static func move(_ row: NSScrollView, by delta: CGFloat) {
+        let clip = row.contentView
+        clip.scroll(to: NSPoint(x: min(max(0, clip.bounds.origin.x - delta), furthest(row)), y: clip.bounds.origin.y))
+        row.reflectScrolledClipView(clip)
     }
 
     private var panel: IslandPanel!
@@ -507,8 +494,94 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// Debug aid: `NotchIsland --check-shelf-scroll <dir>`: the shelf with a few files in a real window gets
+/// wheel and trackpad events through the app's own handling, and prints how far its row moved.
+extension AppDelegate {
+    static func checkShelfScrollIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--check-shelf-scroll"), i + 1 < args.count else { return }
+        let dir = URL(fileURLWithPath: args[i + 1])
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        let saved = ["selectedTab", "beatmaker", "shelfPaths"].map { ($0, UserDefaults.standard.object(forKey: $0)) }
+        let me = AppDelegate()
+        me.model.notchSize = CGSize(width: 185, height: 32)
+        me.panel = IslandPanel(contentRect: NSRect(origin: .zero, size: me.canvasSize))
+        me.panel.level = .normal
+        me.panel.alphaValue = 0
+        // An event made here has no window, only a place on the screen: in this corner they are the same.
+        me.panel.setFrameOrigin(.zero)
+        let host = FirstMouseHostingView(rootView: IslandView(model: me.model))
+        me.panel.contentView = host
+        me.panel.orderFrontRegardless()
+        func pump(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        func row() -> NSScrollView? {
+            var queue: [NSView] = [host]
+            while !queue.isEmpty {
+                let v = queue.removeFirst()
+                if let s = v as? NSScrollView { return s }
+                queue += v.subviews
+            }
+            return nil
+        }
+        func send(_ x: Int32, _ y: Int32, precise: Bool, phase: Int64 = 0, at point: NSPoint) {
+            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: precise ? .pixel : .line, wheelCount: 2, wheel1: y, wheel2: x, wheel3: 0) else { return }
+            let onScreen = me.panel.convertPoint(toScreen: point)
+            cg.location = CGPoint(x: onScreen.x, y: (NSScreen.screens.first?.frame.height ?? 0) - onScreen.y)
+            if precise {
+                cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+            }
+            guard let event = NSEvent(cgEvent: cg) else { return }
+            guard let out = me.handleSwipe(event) else { return }
+            me.panel.sendEvent(out)
+        }
+        me.model.setHovering(true)
+        for beat in [true, false] {
+            AppSettings.shared.beatmaker = beat
+            for count in [3, 4, 8] {
+                me.model.selectTab(.shelf)
+                let files = (1...count).map { dir.appendingPathComponent("Файл \($0).txt") }
+                for f in files where !FileManager.default.fileExists(atPath: f.path) { try? Data("x".utf8).write(to: f) }
+                me.model.fillForSnapshots(shelf: files, colors: [])
+                pump(0.6)
+                print("beat tools", beat, "files", count, "island", me.model.islandSize)
+                guard let sv = row(), let doc = sv.documentView else { print("   no row that scrolls"); continue }
+                print("   content", doc.frame.width, "visible", sv.contentView.bounds.width)
+                let middle = sv.convert(NSPoint(x: sv.bounds.midX, y: sv.bounds.midY), to: nil)
+                for (name, x, y, precise) in [("wheel", 0, -3, false), ("trackpad up", 0, -20, true), ("trackpad left", -20, 0, true), ("trackpad right at the start", 20, 0, true)] as [(String, Int32, Int32, Bool)] {
+                    sv.contentView.scroll(to: .zero)
+                    pump(0.1)
+                    if precise {
+                        send(0, 0, precise: true, phase: 1, at: middle)
+                        for _ in 0..<8 { send(x, y, precise: true, phase: 2, at: middle); pump(0.016) }
+                        send(0, 0, precise: true, phase: 4, at: middle)
+                    } else {
+                        for _ in 0..<3 { send(x, y, precise: false, at: middle); pump(0.05) }
+                    }
+                    pump(0.4)
+                    print("  ", name, "→ moved", sv.contentView.bounds.origin.x, "tab", me.model.selectedTab)
+                    me.model.selectTab(.shelf)
+                }
+                // A file comes while the row is scrolled away.
+                pump(0.3)
+                if let sv = row() { Self.move(sv, by: -100) }
+                let new = dir.appendingPathComponent("Новый.txt")
+                try? Data("x".utf8).write(to: new)
+                me.model.addToShelf(urls: [new])
+                pump(0.8)
+                print("   added:", me.model.shelf.first?.lastPathComponent ?? "", "row at", row()?.contentView.bounds.origin.x ?? -1)
+            }
+        }
+        for (key, value) in saved { UserDefaults.standard.set(value, forKey: key) }
+        UserDefaults.standard.synchronize()
+        exit(0)
+    }
+}
+
 MainActor.assumeIsolated {
     Snapshots.runIfRequested()
+    AppDelegate.checkShelfScrollIfRequested()
     AnimationCapture.runIfRequested()
     PetCapture.runIfRequested()
     IcosaPetScene.captureSheetIfRequested()
