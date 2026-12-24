@@ -136,6 +136,15 @@ public enum AudioAnalysis {
         static let names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
         /// "Am", "F#".
         public var name: String { Self.names[tonic] + (isMinor == true ? "m" : "") }
+        /// "Am", "F#", "Bb", "Am?" back to a key.
+        public init?(name: String) {
+            var text = name.trimmingCharacters(in: CharacterSet(charactersIn: "? "))
+            let minor = text.hasSuffix("m") && text.count > 1
+            if minor { text.removeLast() }
+            let flats = ["Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"]
+            guard let tonic = Self.names.firstIndex(of: flats[text] ?? text) else { return nil }
+            self.init(tonic: tonic, isMinor: minor)
+        }
     }
 
     /// The key, or nil when there is no clear harmony (drums, noise). About half of real beats come out

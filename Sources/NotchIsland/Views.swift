@@ -862,6 +862,7 @@ struct ShelfItem: View {
                 Menu("Конвертировать в") { ForEach(formats, id: \.self) { f in Button(f.title) { convert(f) } } }
             }
             if settings.beatmaker, sound != nil { Button("Сделать MIDI из мелодии") { makeNotes() } }
+            if settings.beatmaker, sound != nil { Button("Подогнать под \(beatTarget)") { fitToBeat() } }
             if let melody, let key = melody.key, melody.strays > 0, url.path.hasPrefix(IdeaRecorder.folder.path) { Button("Подтянуть ноты в \(key.name)") { tune(melody, key) } }
             ForEach(ShelfTool.available(for: url), id: \.self) { tool in Button(tool.title) { run(tool) } }
             Button("Отправить по AirDrop") { model.airDrop(urls: [url]) }
@@ -910,6 +911,8 @@ struct ShelfItem: View {
                         }
                         if settings.beatmaker, sound != nil {
                             button("Ноты") { makeNotes() }.help("MIDI из мелодии, по одной ноте")
+                            button("Под бит") { fitToBeat() }
+                                .help("Копия в \(beatTarget): темп и тональность бита берутся из «Напеть»")
                         }
                         if let melody, let key = melody.key, melody.strays > 0, url.path.hasPrefix(IdeaRecorder.folder.path) {
                             button("В \(key.name)") { tune(melody, key) }.help("Подтянуть ноты в тональность")
@@ -934,6 +937,16 @@ struct ShelfItem: View {
     }
 
     private var formats: [ConvertFormat] { ConvertFormat.available(extension: url.pathExtension) }
+
+    /// "150 BPM, Am": the beat being made, as set on the hum card.
+    private var beatTarget: String {
+        ["\(settings.ideaTempo) BPM", settings.ideaKey?.name].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private func fitToBeat() {
+        let tempo = Double(settings.ideaTempo), key = settings.ideaKey
+        work { try await SampleStretch.fit(url, toTempo: tempo, toKey: key) }
+    }
 
     private func makeNotes() {
         let tempo = sound?.tempo ?? Double(settings.ideaTempo)
@@ -965,7 +978,7 @@ struct ShelfItem: View {
             defer { busy = false }
             do { model.addToShelf(urls: [try await job()]) } catch {
                 debugLog("shelf: \(url.pathExtension) failed: \(error)")
-                problem = (error as? ShelfTool.Failure)?.errorDescription ?? "Не получилось"
+                problem = (error as? ShelfTool.Failure)?.errorDescription ?? (error as? SampleStretch.Failure)?.errorDescription ?? "Не получилось"
             }
         }
     }
