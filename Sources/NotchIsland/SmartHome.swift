@@ -393,9 +393,9 @@ final class SmartHomeController: ObservableObject {
         }
     }
 
-    func apply(_ commands: [(lampID: String, action: LampAction)]) {
+    func apply(_ commands: [(lampID: String, action: LampAction)], byHand: Bool = true) {
         guard !commands.isEmpty else { return }
-        Usage.track(.lampToggled)
+        if byHand { Usage.track(.lampToggled) }
         for (id, action) in commands {
             snapshot = YandexHome.applying(action, to: id, in: snapshot)
             holdUntil[id] = Date().addingTimeInterval(8)
