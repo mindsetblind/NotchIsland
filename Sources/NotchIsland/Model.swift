@@ -740,8 +740,8 @@ final class IslandModel: ObservableObject {
         }
         IdeaRecorder.shared.onStop = { ShelfPlayer.shared.onStop?() }
         RoomLight.shared.attach(self)
-        IdeaRecorder.shared.onTake = { [weak self] files in self?.addToShelf(urls: files, first: true) }
-        MacSampler.shared.onTake = { [weak self] file in self?.addToShelf(urls: [file], first: true) }
+        IdeaRecorder.shared.onTake = { [weak self] files in self?.addToShelf(urls: files) }
+        MacSampler.shared.onTake = { [weak self] file in self?.addToShelf(urls: [file]) }
         ShelfPlayer.shared.onStop = { [weak self] in
             guard let self, let source = self.pausedForShelf else { return }
             self.pausedForShelf = nil
@@ -1471,10 +1471,11 @@ final class IslandModel: ObservableObject {
         }
     }
 
-    func addToShelf(urls: [URL], first: Bool = false) {
-        let new = urls.filter { !shelf.contains($0) }
-        withAnimation(Self.spring) { shelf.insert(contentsOf: new, at: first ? 0 : shelf.count) }
-        if !new.isEmpty { Usage.track(.shelfAdded); selectTab(.shelf); munch() }
+    /// What was just added comes first, also when it was on the shelf already.
+    func addToShelf(urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        withAnimation(Self.spring) { shelf = RecentFirst.adding(urls, to: shelf) }
+        Usage.track(.shelfAdded); selectTab(.shelf); munch()
         saveShelf()
     }
 
