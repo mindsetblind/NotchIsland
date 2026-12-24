@@ -741,6 +741,7 @@ final class IslandModel: ObservableObject {
         IdeaRecorder.shared.onStop = { ShelfPlayer.shared.onStop?() }
         RoomLight.shared.attach(self)
         IdeaRecorder.shared.onTake = { [weak self] files in self?.addToShelf(urls: files, first: true) }
+        MacSampler.shared.onTake = { [weak self] file in self?.addToShelf(urls: [file], first: true) }
         ShelfPlayer.shared.onStop = { [weak self] in
             guard let self, let source = self.pausedForShelf else { return }
             self.pausedForShelf = nil

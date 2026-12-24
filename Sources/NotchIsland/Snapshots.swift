@@ -625,6 +625,9 @@ enum TabsCapture {
                 let settings = AppSettings.shared, was = (settings.ideaKeyTonic, settings.ideaKeyMinor)
                 (settings.ideaKeyTonic, settings.ideaKeyMinor) = (9, true)
                 shot("idea-key")
+                MacSampler.shared.fillForSnapshots(recording: true, at: 7)
+                shot("sample-recording")
+                MacSampler.shared.fillForSnapshots(recording: false)
                 (settings.ideaKeyTonic, settings.ideaKeyMinor) = was
                 let idea = IdeaRecorder.shared
                 for (name, phase, time) in [("count", IdeaRecorder.Phase.recording, -2.5), ("recording", .recording, 3), ("working", .working, 0)] {
